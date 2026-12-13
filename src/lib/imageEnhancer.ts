@@ -1,68 +1,211 @@
 /**
- * Professional AI-style image enhancement pipeline for ancient inscriptions.
+ * Epigraphi DZ Real-Time Canvas Image Enhancement Engine
+ * Operates strictly on a cloned offscreen canvas copy — NEVER mutates the original image.
  *
- * Pipeline (mirrors OpenCV approach):
- *   1. Auto-Levels         — histogram stretch
- *   2. Bilateral Denoise   — edge-preserving noise removal
- *   3. Super-Resolution    — bicubic ×1.5 upscaling for fine detail
- *   4. CLAHE               — tile-based adaptive contrast (real CLAHE)
- *   5. Top-Hat Morphology  — reveals carved grooves under uneven lighting
- *   6. Unsharp Mask        — high-precision edge sharpening
- *   7. Inscription Glow    — Sobel edge detection + golden/cyan luminescence
+ * Supports:
+ * 1. Brightness (-100..100)
+ * 2. Contrast (-100..100)
+ * 3. Gamma correction LUT (0.4..2.4)
+ * 4. Grayscale conversion
+ * 5. CLAHE adaptive contrast enhancement (0..100)
+ * 6. Bilateral-style edge-preserving denoise (0..100)
+ * 7. Unsharp Mask sharpening (0..100)
+ * 8. Carved edge enhancement / Sobel luminescence (0..100)
+ * 9. 90-degree rotation (0 | 90 | 180 | 270)
+ * 10. Normalized region cropping ({ x, y, w, h })
  */
+
+import type { EnhancementSettings, ImageQualityMetrics, OpenCvDiagnostics } from "./firestoreStore";
+import {
+  applyOpenCvAdaptiveThresholdRgba,
+  applyOpenCvBilateralDenoiseRgba,
+  applyOpenCvClaheRgba,
+  applyOpenCvDeskewRgba,
+  applyOpenCvSharpenRgba,
+} from "./opencvVision";
+
+export const DEFAULT_ENHANCEMENT_SETTINGS: EnhancementSettings = {
+  brightness: 0,
+  contrast: 0,
+  gamma: 1.0,
+  grayscale: false,
+  clahe: 0,
+  denoise: 0,
+  sharpen: 0,
+  edgeEnhance: 0,
+  threshold: 0,
+  rotation: 0,
+  deskewDeg: 0,
+  crop: null,
+};
+
+export const AI_PRESET_SETTINGS: EnhancementSettings = {
+  brightness: 8,
+  contrast: 24,
+  gamma: 1.12,
+  grayscale: false,
+  clahe: 65,
+  denoise: 35,
+  sharpen: 55,
+  edgeEnhance: 45,
+  threshold: 0,
+  rotation: 0,
+  deskewDeg: 0,
+  crop: null,
+};
+
+export const WEATHERED_PRESET_SETTINGS: EnhancementSettings = {
+  brightness: 10,
+  contrast: 38,
+  gamma: 1.18,
+  grayscale: true,
+  clahe: 88,
+  denoise: 42,
+  sharpen: 72,
+  edgeEnhance: 78,
+  threshold: 0,
+  rotation: 0,
+  deskewDeg: 0,
+  crop: null,
+};
+
+export const LOW_LIGHT_PRESET_SETTINGS: EnhancementSettings = {
+  brightness: 28,
+  contrast: 32,
+  gamma: 1.45,
+  grayscale: false,
+  clahe: 92,
+  denoise: 48,
+  sharpen: 58,
+  edgeEnhance: 55,
+  threshold: 0,
+  rotation: 0,
+  deskewDeg: 0,
+  crop: null,
+};
+
+export const ADAPTIVE_INK_PRESET_SETTINGS: EnhancementSettings = {
+  brightness: 12,
+  contrast: 45,
+  gamma: 1.2,
+  grayscale: true,
+  clahe: 80,
+  denoise: 55,
+  sharpen: 65,
+  edgeEnhance: 35,
+  threshold: 82,
+  rotation: 0,
+  deskewDeg: 0,
+  crop: null,
+};
+
+export function computeSettingsSignature(s: EnhancementSettings): string {
+  const cropKey = s.crop
+    ? `${s.crop.x.toFixed(3)},${s.crop.y.toFixed(3)},${s.crop.w.toFixed(3)},${s.crop.h.toFixed(3)}`
+    : "full";
+  return [
+    s.brightness,
+    s.contrast,
+    Number(s.gamma).toFixed(2),
+    s.grayscale ? 1 : 0,
+    s.clahe,
+    s.denoise,
+    s.sharpen,
+    s.edgeEnhance,
+    s.threshold ?? 0,
+    s.rotation,
+    Number(s.deskewDeg ?? 0).toFixed(1),
+    cropKey,
+  ].join("|");
+}
 
 export interface EnhancementStep {
   name: string;
   label: string;
-  apply: (ctx: CanvasRenderingContext2D, w: number, h: number) => CanvasRenderingContext2D | void;
+  apply: (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
 }
 
 function clamp(v: number): number {
   return Math.max(0, Math.min(255, Math.round(v)));
 }
 
-/* ───────────────────────────── 1. Auto Levels ───────────────────────────── */
-function applyAutoLevels(ctx: CanvasRenderingContext2D, w: number, h: number) {
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+function applyBrightnessContrastGammaGrayscale(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  s: EnhancementSettings,
+) {
+  if (s.brightness === 0 && s.contrast === 0 && Math.abs(s.gamma - 1) < 0.01 && !s.grayscale) {
+    return;
+  }
   const imageData = ctx.getImageData(0, 0, w, h);
   const d = imageData.data;
 
-  // Build luminance histogram and clip 1% tails for robust min/max
-  const hist = new Uint32Array(256);
-  for (let i = 0; i < d.length; i += 4) {
-    const lum = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) | 0;
-    hist[lum]++;
-  }
-  const total = (w * h) | 0;
-  const clip = Math.floor(total * 0.01);
-  let acc = 0, min = 0, max = 255;
-  for (let i = 0; i < 256; i++) { acc += hist[i]; if (acc > clip) { min = i; break; } }
-  acc = 0;
-  for (let i = 255; i >= 0; i--) { acc += hist[i]; if (acc > clip) { max = i; break; } }
+  const brightOffset = (s.brightness / 100) * 110;
+  const cVal = (s.contrast / 100) * 128;
+  const contrastFactor = (259 * (cVal + 255)) / (255 * (259 - cVal));
+  const invGamma = 1 / Math.max(0.35, Math.min(2.5, s.gamma));
 
-  const range = Math.max(1, max - min);
+  const gammaLut = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) {
+    gammaLut[i] = clamp(255 * Math.pow(i / 255, invGamma));
+  }
+
   for (let i = 0; i < d.length; i += 4) {
-    d[i] = clamp(((d[i] - min) / range) * 255);
-    d[i + 1] = clamp(((d[i + 1] - min) / range) * 255);
-    d[i + 2] = clamp(((d[i + 2] - min) / range) * 255);
+    let r = gammaLut[d[i]];
+    let g = gammaLut[d[i + 1]];
+    let b = gammaLut[d[i + 2]];
+
+    r = clamp(contrastFactor * (r + brightOffset - 128) + 128);
+    g = clamp(contrastFactor * (g + brightOffset - 128) + 128);
+    b = clamp(contrastFactor * (b + brightOffset - 128) + 128);
+
+    if (s.grayscale) {
+      const lum = clamp(0.299 * r + 0.587 * g + 0.114 * b);
+      r = lum;
+      g = lum;
+      b = lum;
+    }
+
+    d[i] = r;
+    d[i + 1] = g;
+    d[i + 2] = b;
   }
   ctx.putImageData(imageData, 0, 0);
 }
 
-/* ───────────────────────── 2. Bilateral-like Denoise ─────────────────────── */
-function applyBilateralDenoise(ctx: CanvasRenderingContext2D, w: number, h: number) {
+function applyBilateralDenoise(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  strengthPct = 70,
+) {
+  if (strengthPct <= 0) return;
+  const blend = Math.min(1, strengthPct / 100);
   const imageData = ctx.getImageData(0, 0, w, h);
   const src = new Uint8ClampedArray(imageData.data);
   const d = imageData.data;
-  const sigmaR = 28;        // intensity sigma
+  const sigmaR = 16 + 24 * blend;
   const sigmaR2 = 2 * sigmaR * sigmaR;
-  const radius = 2;
+  const radius = strengthPct > 55 ? 2 : 1;
 
   for (let y = radius; y < h - radius; y++) {
     for (let x = radius; x < w - radius; x++) {
       const ci = (y * w + x) * 4;
       for (let c = 0; c < 3; c++) {
         const center = src[ci + c];
-        let sum = 0, wsum = 0;
+        let sum = 0;
+        let wsum = 0;
         for (let ky = -radius; ky <= radius; ky++) {
           for (let kx = -radius; kx <= radius; kx++) {
             const ni = ((y + ky) * w + (x + kx)) * 4 + c;
@@ -72,79 +215,63 @@ function applyBilateralDenoise(ctx: CanvasRenderingContext2D, w: number, h: numb
             wsum += wr;
           }
         }
-        d[ci + c] = wsum > 0 ? Math.round(sum / wsum) : center;
+        const filtered = wsum > 0 ? sum / wsum : center;
+        d[ci + c] = clamp(center * (1 - blend) + filtered * blend);
       }
     }
   }
   ctx.putImageData(imageData, 0, 0);
 }
 
-/* ─────────────────── 3. Super-Resolution (bicubic ×1.5) ──────────────────── */
-function applySuperResolution(ctx: CanvasRenderingContext2D, w: number, h: number) {
-  const SCALE = 1.5;
-  const MAX_DIM = 1800; // safety cap
-  let nw = Math.round(w * SCALE);
-  let nh = Math.round(h * SCALE);
-  if (nw > MAX_DIM || nh > MAX_DIM) {
-    const r = MAX_DIM / Math.max(nw, nh);
-    nw = Math.round(nw * r);
-    nh = Math.round(nh * r);
-  }
-
-  // Capture current frame
-  const srcCanvas = document.createElement("canvas");
-  srcCanvas.width = w;
-  srcCanvas.height = h;
-  srcCanvas.getContext("2d")!.drawImage(ctx.canvas, 0, 0);
-
-  // Resize the host canvas with high-quality interpolation
-  ctx.canvas.width = nw;
-  ctx.canvas.height = nh;
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(srcCanvas, 0, 0, nw, nh);
-}
-
-/* ─────────────────── 4. CLAHE (Tile-based Adaptive) ──────────────────────── */
-function applyCLAHE(ctx: CanvasRenderingContext2D, w: number, h: number) {
+function applyCLAHE(ctx: CanvasRenderingContext2D, w: number, h: number, strengthPct = 80) {
+  if (strengthPct <= 0) return;
+  const blend = Math.min(1, strengthPct / 100);
   const imageData = ctx.getImageData(0, 0, w, h);
   const d = imageData.data;
-  const tilesX = 8, tilesY = 8;
+  const tilesX = 8;
+  const tilesY = 8;
   const tileW = Math.ceil(w / tilesX);
   const tileH = Math.ceil(h / tilesY);
-  const clipLimit = 0.01; // fraction of pixels per bin before clipping
+  const clipLimit = 0.008 + 0.015 * blend;
 
-  // Compute clipped CDF for each tile (luminance only)
   const cdfs: Uint8Array[] = [];
   for (let ty = 0; ty < tilesY; ty++) {
     for (let tx = 0; tx < tilesX; tx++) {
-      const x0 = tx * tileW, y0 = ty * tileH;
-      const x1 = Math.min(w, x0 + tileW), y1 = Math.min(h, y0 + tileH);
+      const x0 = tx * tileW;
+      const y0 = ty * tileH;
+      const x1 = Math.min(w, x0 + tileW);
+      const y1 = Math.min(h, y0 + tileH);
       const hist = new Uint32Array(256);
       let count = 0;
       for (let y = y0; y < y1; y++) {
         for (let x = x0; x < x1; x++) {
           const i = (y * w + x) * 4;
           const lum = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) | 0;
-          hist[lum]++; count++;
+          hist[lum]++;
+          count++;
         }
       }
-      // Clip and redistribute
       const limit = Math.max(1, Math.floor(clipLimit * count));
       let excess = 0;
-      for (let i = 0; i < 256; i++) if (hist[i] > limit) { excess += hist[i] - limit; hist[i] = limit; }
+      for (let i = 0; i < 256; i++) {
+        if (hist[i] > limit) {
+          excess += hist[i] - limit;
+          hist[i] = limit;
+        }
+      }
       const add = Math.floor(excess / 256);
       for (let i = 0; i < 256; i++) hist[i] += add;
-      // Build CDF lookup
       const cdf = new Uint8Array(256);
       let acc = 0;
       const norm = count > 0 ? 255 / count : 0;
-      for (let i = 0; i < 256; i++) { acc += hist[i]; cdf[i] = clamp(acc * norm); }
+      for (let i = 0; i < 256; i++) {
+        acc += hist[i];
+        cdf[i] = clamp(acc * norm);
+      }
       cdfs.push(cdf);
     }
   }
 
-  // Bilinear interpolation between neighboring tile CDFs
   for (let y = 0; y < h; y++) {
     const fy = y / tileH - 0.5;
     const ty0 = Math.max(0, Math.min(tilesY - 1, Math.floor(fy)));
@@ -164,11 +291,11 @@ function applyCLAHE(ctx: CanvasRenderingContext2D, w: number, h: number) {
       const v11 = cdfs[ty1 * tilesX + tx1][lum];
       const top = v00 * (1 - wx) + v01 * wx;
       const bot = v10 * (1 - wx) + v11 * wx;
-      const newLum = top * (1 - wy) + bot * wy;
+      const eqLum = top * (1 - wy) + bot * wy;
+      const targetLum = lum * (1 - blend) + eqLum * blend;
+      const ratio = lum > 0 ? targetLum / lum : 1;
 
-      // Scale RGB proportionally to preserve color
-      const ratio = lum > 0 ? newLum / lum : 1;
-      d[i]     = clamp(d[i] * ratio);
+      d[i] = clamp(d[i] * ratio);
       d[i + 1] = clamp(d[i + 1] * ratio);
       d[i + 2] = clamp(d[i + 2] * ratio);
     }
@@ -176,100 +303,50 @@ function applyCLAHE(ctx: CanvasRenderingContext2D, w: number, h: number) {
   ctx.putImageData(imageData, 0, 0);
 }
 
-/* ─────────────── 5. Top-Hat Morphology (reveals carved grooves) ──────────── */
-function applyTopHat(ctx: CanvasRenderingContext2D, w: number, h: number) {
-  const imageData = ctx.getImageData(0, 0, w, h);
-  const d = imageData.data;
-
-  // Extract luminance channel
-  const lum = new Uint8ClampedArray(w * h);
-  for (let i = 0, p = 0; i < d.length; i += 4, p++) {
-    lum[p] = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) | 0;
-  }
-
-  const r = 3; // structuring element radius (7x7)
-  const eroded = new Uint8ClampedArray(w * h);
-  const opened = new Uint8ClampedArray(w * h);
-
-  // Erosion (min filter)
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      let mn = 255;
-      for (let ky = -r; ky <= r; ky++) {
-        const yy = y + ky; if (yy < 0 || yy >= h) continue;
-        for (let kx = -r; kx <= r; kx++) {
-          const xx = x + kx; if (xx < 0 || xx >= w) continue;
-          const v = lum[yy * w + xx];
-          if (v < mn) mn = v;
-        }
-      }
-      eroded[y * w + x] = mn;
-    }
-  }
-  // Dilation on eroded => opening
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      let mx = 0;
-      for (let ky = -r; ky <= r; ky++) {
-        const yy = y + ky; if (yy < 0 || yy >= h) continue;
-        for (let kx = -r; kx <= r; kx++) {
-          const xx = x + kx; if (xx < 0 || xx >= w) continue;
-          const v = eroded[yy * w + xx];
-          if (v > mx) mx = v;
-        }
-      }
-      opened[y * w + x] = mx;
-    }
-  }
-
-  // Black Top-Hat = opening - original  → highlights dark carved grooves
-  // Add it back to brighten/reveal letters
-  for (let p = 0, i = 0; p < lum.length; p++, i += 4) {
-    const tophat = Math.max(0, opened[p] - lum[p]);
-    const boost = tophat * 1.4;
-    d[i]     = clamp(d[i] + boost);
-    d[i + 1] = clamp(d[i + 1] + boost);
-    d[i + 2] = clamp(d[i + 2] + boost);
-  }
-  ctx.putImageData(imageData, 0, 0);
-}
-
-/* ───────────────────────── 6. Unsharp Mask Sharpen ───────────────────────── */
-function applyUnsharpMask(ctx: CanvasRenderingContext2D, w: number, h: number) {
+function applyUnsharpMask(ctx: CanvasRenderingContext2D, w: number, h: number, strengthPct = 70) {
+  if (strengthPct <= 0) return;
+  const amount = (strengthPct / 100) * 1.1;
   const imageData = ctx.getImageData(0, 0, w, h);
   const src = new Uint8ClampedArray(imageData.data);
   const d = imageData.data;
-  // 3x3 sharpening kernel (5,-1)
-  const k = [0, -1, 0, -1, 5, -1, 0, -1, 0];
+
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
       const di = (y * w + x) * 4;
       for (let c = 0; c < 3; c++) {
-        let v = 0;
-        for (let ky = -1; ky <= 1; ky++) {
-          for (let kx = -1; kx <= 1; kx++) {
-            v += src[((y + ky) * w + (x + kx)) * 4 + c] * k[(ky + 1) * 3 + (kx + 1)];
-          }
-        }
-        d[di + c] = clamp(v);
+        const blur =
+          (src[((y - 1) * w + (x - 1)) * 4 + c] +
+            src[((y - 1) * w + x) * 4 + c] * 2 +
+            src[((y - 1) * w + (x + 1)) * 4 + c] +
+            src[(y * w + (x - 1)) * 4 + c] * 2 +
+            src[di + c] * 4 +
+            src[(y * w + (x + 1)) * 4 + c] * 2 +
+            src[((y + 1) * w + (x - 1)) * 4 + c] +
+            src[((y + 1) * w + x) * 4 + c] * 2 +
+            src[((y + 1) * w + (x + 1)) * 4 + c]) /
+          16;
+        d[di + c] = clamp(src[di + c] + (src[di + c] - blur) * amount);
       }
     }
   }
   ctx.putImageData(imageData, 0, 0);
 }
 
-/* ──────────────── 7. Inscription Glow (Sobel + gold/cyan) ───────────────── */
-function applyInscriptionGlow(ctx: CanvasRenderingContext2D, w: number, h: number) {
+function applyEdgeEnhancement(ctx: CanvasRenderingContext2D, w: number, h: number, strengthPct = 65) {
+  if (strengthPct <= 0) return;
+  const blend = Math.min(1.2, (strengthPct / 100) * 1.15);
   const imageData = ctx.getImageData(0, 0, w, h);
   const src = new Uint8ClampedArray(imageData.data);
   const d = imageData.data;
-  const edges = new Float32Array(w * h);
   const sx = [-1, 0, 1, -2, 0, 2, -1, 0, 1];
   const sy = [-1, -2, -1, 0, 0, 0, 1, 2, 1];
+  const edges = new Float32Array(w * h);
+  let maxEdge = 1;
 
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
-      let gx = 0, gy = 0;
+      let gx = 0;
+      let gy = 0;
       for (let ky = -1; ky <= 1; ky++) {
         for (let kx = -1; kx <= 1; kx++) {
           const idx = ((y + ky) * w + (x + kx)) * 4;
@@ -279,92 +356,427 @@ function applyInscriptionGlow(ctx: CanvasRenderingContext2D, w: number, h: numbe
           gy += lum * sy[ki];
         }
       }
-      edges[y * w + x] = Math.sqrt(gx * gx + gy * gy);
-    }
-  }
-  let mx = 1;
-  for (let i = 0; i < edges.length; i++) if (edges[i] > mx) mx = edges[i];
-
-  // Build per-channel glow maps (gold tone) from edge magnitude
-  const glowR = new Float32Array(w * h);
-  const glowG = new Float32Array(w * h);
-  const glowB = new Float32Array(w * h);
-  for (let i = 0; i < edges.length; i++) {
-    const e = edges[i] / mx;
-    if (e > 0.08) {
-      // Strong gold core — hsl(43, 88%, 63%) ≈ (244, 191, 70)
-      const v = Math.min(1, e * 1.6);
-      glowR[i] = 255 * v;
-      glowG[i] = 210 * v;
-      glowB[i] = 90  * v;
+      const mag = Math.sqrt(gx * gx + gy * gy);
+      edges[y * w + x] = mag;
+      if (mag > maxEdge) maxEdge = mag;
     }
   }
 
-  // Multi-pass box blur on glow channels → soft halo (Bloom)
-  const blur = (buf: Float32Array, radius: number) => {
-    const tmp = new Float32Array(buf.length);
-    const norm = 1 / (radius * 2 + 1);
-    // horizontal
-    for (let y = 0; y < h; y++) {
-      let acc = 0;
-      for (let x = -radius; x <= radius; x++) acc += buf[y * w + Math.max(0, Math.min(w - 1, x))];
-      for (let x = 0; x < w; x++) {
-        tmp[y * w + x] = acc * norm;
-        const xOut = Math.max(0, Math.min(w - 1, x - radius));
-        const xIn  = Math.max(0, Math.min(w - 1, x + radius + 1));
-        acc += buf[y * w + xIn] - buf[y * w + xOut];
-      }
-    }
-    // vertical
-    for (let x = 0; x < w; x++) {
-      let acc = 0;
-      for (let y = -radius; y <= radius; y++) acc += tmp[Math.max(0, Math.min(h - 1, y)) * w + x];
-      for (let y = 0; y < h; y++) {
-        buf[y * w + x] = acc * norm;
-        const yOut = Math.max(0, Math.min(h - 1, y - radius));
-        const yIn  = Math.max(0, Math.min(h - 1, y + radius + 1));
-        acc += tmp[yIn * w + x] - tmp[yOut * w + x];
-      }
-    }
-  };
-
-  // Two-scale bloom: tight inner glow + wide outer halo
-  const innerR = Math.max(2, Math.round(Math.min(w, h) * 0.004));
-  const outerR = Math.max(6, Math.round(Math.min(w, h) * 0.018));
-
-  const innerR_ = new Float32Array(glowR);
-  const innerG_ = new Float32Array(glowG);
-  const innerB_ = new Float32Array(glowB);
-  blur(innerR_, innerR); blur(innerG_, innerR); blur(innerB_, innerR);
-
-  const outerR_ = new Float32Array(glowR);
-  const outerG_ = new Float32Array(glowG);
-  const outerB_ = new Float32Array(glowB);
-  blur(outerR_, outerR); blur(outerG_, outerR); blur(outerB_, outerR);
-
-  // Screen-blend bloom onto the image: out = 1 - (1-base)*(1-glow)
   for (let p = 0, i = 0; p < w * h; p++, i += 4) {
-    const gR = Math.min(255, innerR_[p] * 1.4 + outerR_[p] * 0.9);
-    const gG = Math.min(255, innerG_[p] * 1.4 + outerG_[p] * 0.9);
-    const gB = Math.min(255, innerB_[p] * 1.4 + outerB_[p] * 0.9);
-
-    const br = d[i] / 255, bg = d[i + 1] / 255, bb = d[i + 2] / 255;
-    const lr = gR / 255,   lg = gG / 255,       lb = gB / 255;
-    d[i]     = clamp((1 - (1 - br) * (1 - lr)) * 255);
-    d[i + 1] = clamp((1 - (1 - bg) * (1 - lg)) * 255);
-    d[i + 2] = clamp((1 - (1 - bb) * (1 - lb)) * 255);
+    const e = edges[p] / maxEdge;
+    if (e > 0.08) {
+      const lift = e * 125 * blend;
+      d[i] = clamp(d[i] + lift);
+      d[i + 1] = clamp(d[i + 1] + lift * 0.85);
+      d[i + 2] = clamp(d[i + 2] + lift * 0.45);
+    }
   }
   ctx.putImageData(imageData, 0, 0);
 }
 
+/**
+ * Local adaptive thresholding using a fast 2D Integral Image (mean neighborhood).
+ * Blends smoothly from 0% (disabled) to 100% (pure crisp stone-ink separation) without
+ * fabricating synthetic characters.
+ */
+export function applyAdaptiveThreshold(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  strengthPct = 0,
+) {
+  if (strengthPct <= 0 || w < 4 || h < 4) return;
+  const blend = Math.min(1, Math.max(0, strengthPct / 100));
+  const imageData = ctx.getImageData(0, 0, w, h);
+  const d = imageData.data;
+
+  const gray = new Float32Array(w * h);
+  for (let p = 0, i = 0; p < w * h; p++, i += 4) {
+    gray[p] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+  }
+
+  // Build 2D summed-area table (stride w + 1)
+  const stride = w + 1;
+  const sat = new Float64Array((w + 1) * (h + 1));
+  for (let y = 1; y <= h; y++) {
+    let rowSum = 0;
+    const rowOff = (y - 1) * w;
+    const satRow = y * stride;
+    const prevSatRow = (y - 1) * stride;
+    for (let x = 1; x <= w; x++) {
+      rowSum += gray[rowOff + (x - 1)];
+      sat[satRow + x] = sat[prevSatRow + x] + rowSum;
+    }
+  }
+
+  const radius = Math.max(6, Math.min(28, Math.round(Math.min(w, h) * 0.03)));
+  const sensitivityBias = 6 + (1 - blend) * 8; // local luminance bias to ignore broad gentle shadows
+
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - radius);
+    const y1 = Math.min(h - 1, y + radius);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - radius);
+      const x1 = Math.min(w - 1, x + radius);
+      const area = (x1 - x0 + 1) * (y1 - y0 + 1);
+      const sum =
+        sat[(y1 + 1) * stride + (x1 + 1)] -
+        sat[y0 * stride + (x1 + 1)] -
+        sat[(y1 + 1) * stride + x0] +
+        sat[y0 * stride + x0];
+      const localMean = sum / area;
+      const idx = y * w + x;
+      const lum = gray[idx];
+      const binary = lum < localMean - sensitivityBias ? 18 : 242;
+      const pi = idx * 4;
+      d[pi] = clamp(d[pi] * (1 - blend) + binary * blend);
+      d[pi + 1] = clamp(d[pi + 1] * (1 - blend) + binary * blend);
+      d[pi + 2] = clamp(d[pi + 2] * (1 - blend) + binary * blend);
+    }
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+}
+
+/**
+ * Render an enhanced version of originalDataUrl onto an isolated canvas according to settings.
+ * Never mutates the source image.
+ */
+export async function processImageWithSettings(
+  originalDataUrl: string,
+  settings: EnhancementSettings,
+  maxEdgePx = 1280,
+): Promise<{ processedDataUrl: string; width: number; height: number }> {
+  const img = await loadImage(originalDataUrl);
+
+  const crop = settings.crop ?? null;
+  const sx = crop ? Math.max(0, Math.round(crop.x * img.width)) : 0;
+  const sy = crop ? Math.max(0, Math.round(crop.y * img.height)) : 0;
+  const sw = crop ? Math.max(16, Math.round(crop.w * img.width)) : img.width;
+  const sh = crop ? Math.max(16, Math.round(crop.h * img.height)) : img.height;
+
+  const rot = ((settings.rotation % 360) + 360) % 360;
+  const fineTilt = Math.max(-22, Math.min(22, Number(settings.deskewDeg ?? 0)));
+  const swapped = rot === 90 || rot === 270;
+  let targetW = swapped ? sh : sw;
+  let targetH = swapped ? sw : sh;
+
+  if (Math.max(targetW, targetH) > maxEdgePx) {
+    const r = maxEdgePx / Math.max(targetW, targetH);
+    targetW = Math.max(16, Math.round(targetW * r));
+    targetH = Math.max(16, Math.round(targetH * r));
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) throw new Error("Canvas 2D context unavailable.");
+
+  ctx.save();
+  ctx.fillStyle = "#1a1714";
+  ctx.fillRect(0, 0, targetW, targetH);
+  ctx.translate(targetW / 2, targetH / 2);
+  ctx.rotate((rot * Math.PI) / 180);
+  const drawW = swapped ? targetH : targetW;
+  const drawH = swapped ? targetW : targetH;
+  ctx.drawImage(img, sx, sy, sw, sh, -drawW / 2, -drawH / 2, drawW, drawH);
+  ctx.restore();
+
+  applyBrightnessContrastGammaGrayscale(ctx, targetW, targetH, settings);
+
+  // Use OpenCV WASM pipeline when available, falling back seamlessly to Canvas 2D filters
+  const useOpenCv =
+    Math.abs(fineTilt) >= 0.6 ||
+    settings.clahe > 0 ||
+    settings.denoise > 0 ||
+    settings.sharpen > 0 ||
+    (settings.threshold ?? 0) > 0;
+
+  if (useOpenCv) {
+    const imgData = ctx.getImageData(0, 0, targetW, targetH);
+    let buf: Uint8ClampedArray = new Uint8ClampedArray(imgData.data);
+    let processedWithCv = false;
+
+    if (Math.abs(fineTilt) >= 0.6) {
+      const rotated = await applyOpenCvDeskewRgba(buf, targetW, targetH, fineTilt);
+      if (rotated !== buf) {
+        buf = rotated;
+        processedWithCv = true;
+      }
+    }
+    if (settings.denoise > 0) {
+      const denoised = await applyOpenCvBilateralDenoiseRgba(buf, targetW, targetH, settings.denoise);
+      if (denoised !== buf) {
+        buf = denoised;
+        processedWithCv = true;
+      } else {
+        applyBilateralDenoise(ctx, targetW, targetH, settings.denoise);
+      }
+    }
+    if (settings.clahe > 0) {
+      const claheRes = await applyOpenCvClaheRgba(buf, targetW, targetH, settings.clahe);
+      if (claheRes !== buf) {
+        buf = claheRes;
+        processedWithCv = true;
+      } else {
+        applyCLAHE(ctx, targetW, targetH, settings.clahe);
+      }
+    }
+    if (settings.sharpen > 0) {
+      const sharpRes = await applyOpenCvSharpenRgba(buf, targetW, targetH, settings.sharpen);
+      if (sharpRes !== buf) {
+        buf = sharpRes;
+        processedWithCv = true;
+      } else {
+        applyUnsharpMask(ctx, targetW, targetH, settings.sharpen);
+      }
+    }
+    if (processedWithCv) {
+      const nextImg = ctx.createImageData(targetW, targetH);
+      nextImg.data.set(buf);
+      ctx.putImageData(nextImg, 0, 0);
+    }
+    if (!processedWithCv && Math.abs(fineTilt) >= 0.6) {
+      // Canvas fallback tilt rotation
+      const tmp = document.createElement("canvas");
+      tmp.width = targetW;
+      tmp.height = targetH;
+      const tctx = tmp.getContext("2d");
+      if (tctx) {
+        tctx.drawImage(canvas, 0, 0);
+        ctx.save();
+        ctx.translate(targetW / 2, targetH / 2);
+        ctx.rotate((-fineTilt * Math.PI) / 180);
+        ctx.drawImage(tmp, -targetW / 2, -targetH / 2);
+        ctx.restore();
+      }
+    }
+  }
+
+  applyEdgeEnhancement(ctx, targetW, targetH, settings.edgeEnhance);
+
+  if ((settings.threshold ?? 0) > 0) {
+    const cur = ctx.getImageData(0, 0, targetW, targetH);
+    const cvThresh = await applyOpenCvAdaptiveThresholdRgba(
+      new Uint8ClampedArray(cur.data),
+      targetW,
+      targetH,
+      settings.threshold ?? 0,
+    );
+    if (cvThresh.length === cur.data.length && cvThresh !== cur.data) {
+      cur.data.set(cvThresh);
+      ctx.putImageData(cur, 0, 0);
+    } else {
+      applyAdaptiveThreshold(ctx, targetW, targetH, settings.threshold ?? 0);
+    }
+  }
+
+  return {
+    processedDataUrl: canvas.toDataURL("image/jpeg", 0.92),
+    width: targetW,
+    height: targetH,
+  };
+}
+
+export interface RecoveryImageVariant {
+  presetId: string;
+  label: string;
+  imageBase64: string;
+  mimeType: string;
+}
+
+/**
+ * Generates up to 3 complementary OpenCV-processed recovery variants strictly from the
+ * untouched original image so the server pipeline can recover faint, tilted, dim, or
+ * weathered epigraphy automatically without mutating the original archival asset.
+ */
+export async function generateRecoveryVariants(
+  originalDataUrl: string,
+  quality?: ImageQualityMetrics | null,
+  cvDiagnostics?: OpenCvDiagnostics | null,
+  activeCrop?: EnhancementSettings["crop"],
+  maxEdgePx = 1400,
+): Promise<RecoveryImageVariant[]> {
+  const autoTilt =
+    Math.abs(cvDiagnostics?.estimatedTiltDeg ?? 0) >= 2
+      ? -(cvDiagnostics?.estimatedTiltDeg ?? 0)
+      : Math.abs(quality?.estimatedTiltDeg ?? 0) >= 2
+      ? -(quality?.estimatedTiltDeg ?? 0)
+      : 0;
+
+  const isLowLight = (quality?.brightnessMean ?? 128) < 68 || (quality?.underexposedPct ?? 0) > 18;
+  const roiCrop = activeCrop ?? cvDiagnostics?.detectedRoiBox ?? quality?.writingZoneBox ?? null;
+
+  const jobs: Array<{ presetId: string; label: string; settings: EnhancementSettings }> = [
+    {
+      presetId: isLowLight ? "opencv_low_light_clahe" : "opencv_clahe_deskew",
+      label: isLowLight ? "OpenCV Low-Light + CLAHE" : "OpenCV CLAHE + Deskew",
+      settings: {
+        ...(isLowLight ? LOW_LIGHT_PRESET_SETTINGS : AI_PRESET_SETTINGS),
+        deskewDeg: autoTilt,
+        crop: activeCrop ?? null,
+      },
+    },
+    {
+      presetId: "opencv_weathered_relief",
+      label: "OpenCV Weathered Groove Relief",
+      settings: {
+        ...WEATHERED_PRESET_SETTINGS,
+        deskewDeg: autoTilt,
+        crop: activeCrop ?? null,
+      },
+    },
+  ];
+
+  // If OpenCV / Quality identified a localized writing ROI narrower than 82% of the frame,
+  // include an ROI-cropped high-relief variant for the recovery loop.
+  if (roiCrop && (roiCrop.w < 0.85 || roiCrop.h < 0.85)) {
+    jobs.push({
+      presetId: "opencv_roi_adaptive",
+      label: "OpenCV ROI Crop + Adaptive Groove",
+      settings: {
+        ...ADAPTIVE_INK_PRESET_SETTINGS,
+        threshold: 55,
+        deskewDeg: autoTilt,
+        crop: roiCrop,
+      },
+    });
+  } else {
+    jobs.push({
+      presetId: "opencv_adaptive_ink",
+      label: "OpenCV Adaptive Groove Threshold",
+      settings: {
+        ...ADAPTIVE_INK_PRESET_SETTINGS,
+        threshold: 65,
+        deskewDeg: autoTilt,
+        crop: activeCrop ?? null,
+      },
+    });
+  }
+
+  const results = await Promise.all(
+    jobs.map(async (job) => {
+      try {
+        const rendered = await processImageWithSettings(originalDataUrl, job.settings, maxEdgePx);
+        const b64 = rendered.processedDataUrl.includes(",")
+          ? rendered.processedDataUrl.split(",")[1]
+          : rendered.processedDataUrl;
+        return {
+          presetId: job.presetId,
+          label: job.label,
+          imageBase64: b64,
+          mimeType: "image/jpeg",
+        };
+      } catch {
+        return null;
+      }
+    }),
+  );
+
+  return results.filter((v): v is RecoveryImageVariant => Boolean(v && v.imageBase64.length > 32));
+}
+
+export interface ComparisonVariants {
+  original: string;
+  enhanced: string;
+  grayscale: string;
+  highContrast: string;
+  edgeDetection: string;
+}
+
+/**
+ * Generates genuinely processed comparison images from the untouched original image
+ * so every comparison card reflects authentic pixel processing.
+ */
+export async function generateComparisonVariants(
+  originalDataUrl: string,
+  activeSettings: EnhancementSettings,
+  maxEdgePx = 760,
+): Promise<ComparisonVariants> {
+  const baseOrientation: Pick<EnhancementSettings, "rotation" | "crop"> = {
+    rotation: activeSettings.rotation,
+    crop: activeSettings.crop ?? null,
+  };
+
+  const [enhancedRes, grayscaleRes, contrastRes, edgeRes] = await Promise.all([
+    processImageWithSettings(originalDataUrl, activeSettings, maxEdgePx),
+    processImageWithSettings(
+      originalDataUrl,
+      {
+        ...DEFAULT_ENHANCEMENT_SETTINGS,
+        ...baseOrientation,
+        grayscale: true,
+        clahe: 25,
+      },
+      maxEdgePx,
+    ),
+    processImageWithSettings(
+      originalDataUrl,
+      {
+        ...DEFAULT_ENHANCEMENT_SETTINGS,
+        ...baseOrientation,
+        contrast: 52,
+        clahe: 80,
+        sharpen: 40,
+      },
+      maxEdgePx,
+    ),
+    processImageWithSettings(
+      originalDataUrl,
+      {
+        ...DEFAULT_ENHANCEMENT_SETTINGS,
+        ...baseOrientation,
+        grayscale: true,
+        denoise: 25,
+        edgeEnhance: 95,
+        contrast: 35,
+      },
+      maxEdgePx,
+    ),
+  ]);
+
+  return {
+    original: originalDataUrl,
+    enhanced: enhancedRes.processedDataUrl,
+    grayscale: grayscaleRes.processedDataUrl,
+    highContrast: contrastRes.processedDataUrl,
+    edgeDetection: edgeRes.processedDataUrl,
+  };
+}
+
 export const enhancementSteps: EnhancementStep[] = [
-  { name: "autoLevels",  label: "ضبط المستويات تلقائيًا",      apply: applyAutoLevels },
-  { name: "denoise",     label: "تنقية ثنائية حافظة للحواف",   apply: applyBilateralDenoise },
-  { name: "superRes",    label: "تكبير ذكي ×1.5 (Super-Res)",  apply: applySuperResolution },
-  { name: "clahe",       label: "تباين تكيّفي CLAHE",            apply: applyCLAHE },
-  { name: "tophat",      label: "كشف الحروف المحفورة (Top-Hat)", apply: applyTopHat },
-  { name: "sharpen",     label: "إبراز النقوش (Unsharp Mask)",   apply: applyUnsharpMask },
-  { name: "glow",        label: "إضاءة الحروف المخفية",          apply: applyInscriptionGlow },
+  {
+    name: "levels",
+    label: "تحسين المستويات والسطوع",
+    apply: (ctx, w, h) =>
+      applyBrightnessContrastGammaGrayscale(ctx, w, h, {
+        ...DEFAULT_ENHANCEMENT_SETTINGS,
+        brightness: 6,
+        contrast: 18,
+        gamma: 1.08,
+      }),
+  },
+  {
+    name: "denoise",
+    label: "تنقية ثنائية حافظة للحواف",
+    apply: (ctx, w, h) => applyBilateralDenoise(ctx, w, h, 45),
+  },
+  {
+    name: "clahe",
+    label: "تباين تكيّفي CLAHE",
+    apply: (ctx, w, h) => applyCLAHE(ctx, w, h, 70),
+  },
+  {
+    name: "sharpen",
+    label: "إبراز النقوش (Unsharp Mask)",
+    apply: (ctx, w, h) => applyUnsharpMask(ctx, w, h, 60),
+  },
+  {
+    name: "glow",
+    label: "تعزيز حواف الحروف المحفورة",
+    apply: (ctx, w, h) => applyEdgeEnhancement(ctx, w, h, 50),
+  },
 ];
 
 export interface EnhanceResult {
@@ -372,19 +784,14 @@ export interface EnhanceResult {
   enhancedDataUrl: string;
 }
 
-/**
- * Run the full enhancement pipeline on an image data URL.
- * Calls onProgress(stepIndex, stepLabel) for each step.
- */
 export async function enhanceImage(
   dataUrl: string,
-  onProgress?: (step: number, label: string) => void
+  onProgress?: (step: number, label: string) => void,
 ): Promise<EnhanceResult> {
   const img = await loadImage(dataUrl);
-
-  // Cap input size for performance (long edge ≤ 1280 before SR upscale)
   const MAX_INPUT = 1280;
-  let iw = img.width, ih = img.height;
+  let iw = img.width;
+  let ih = img.height;
   if (Math.max(iw, ih) > MAX_INPUT) {
     const r = MAX_INPUT / Math.max(iw, ih);
     iw = Math.round(iw * r);
@@ -394,12 +801,13 @@ export async function enhanceImage(
   const canvas = document.createElement("canvas");
   canvas.width = iw;
   canvas.height = ih;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) throw new Error("Canvas context unavailable");
   ctx.drawImage(img, 0, 0, iw, ih);
 
   for (let i = 0; i < enhancementSteps.length; i++) {
     onProgress?.(i, enhancementSteps[i].label);
-    await new Promise((r) => setTimeout(r, 80));
+    await new Promise((r) => setTimeout(r, 60));
     enhancementSteps[i].apply(ctx, canvas.width, canvas.height);
   }
 
@@ -409,13 +817,4 @@ export async function enhanceImage(
     originalDataUrl: dataUrl,
     enhancedDataUrl: canvas.toDataURL("image/jpeg", 0.92),
   };
-}
-
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = src;
-  });
 }

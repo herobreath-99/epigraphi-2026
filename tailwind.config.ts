@@ -14,11 +14,20 @@ export default {
       },
     },
     extend: {
+      screens: {
+        "3xl": "1920px",
+        "4k": "2560px",
+      },
       fontFamily: {
-        display: ["Cinzel", "serif"],
-        sans: ["Inter", "Noto Sans Arabic", "sans-serif"],
-        arabic: ["Noto Sans Arabic", "sans-serif"],
+        display: ["Cinzel", "IBM Plex Sans Arabic", "serif"],
+        sans: ["IBM Plex Sans Arabic", "Inter", "sans-serif"],
+        arabic: ["IBM Plex Sans Arabic", "sans-serif"],
+        latin: ["Inter", "sans-serif"],
         mono: ["JetBrains Mono", "monospace"],
+      },
+      boxShadow: {
+        obsidian: "0 20px 50px -12px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 248, 233, 0.08)",
+        "gold-glow": "0 0 32px -6px rgba(213, 166, 68, 0.34), inset 0 1px 0 rgba(243, 221, 170, 0.2)",
       },
       colors: {
         border: "hsl(var(--border))",
@@ -26,6 +35,15 @@ export default {
         ring: "hsl(var(--ring))",
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
+        obsidian: "#0B0908",
+        bronze: {
+          DEFAULT: "#A87532",
+          dark: "#1B120D",
+          mid: "#302014",
+        },
+        ivory: "#FFF8E9",
+        mutedstone: "#B5A58E",
+        champagne: "#F3DDAA",
         primary: {
           DEFAULT: "hsl(var(--primary))",
           foreground: "hsl(var(--primary-foreground))",
@@ -57,6 +75,8 @@ export default {
         gold: {
           DEFAULT: "hsl(var(--gold))",
           light: "hsl(var(--gold-light))",
+          bright: "#FFD36B",
+          antique: "#A87532",
           dark: "hsl(var(--gold-dark))",
         },
         sandstone: {
@@ -91,10 +111,15 @@ export default {
           from: { height: "var(--radix-accordion-content-height)" },
           to: { height: "0" },
         },
+        "fade-in": {
+          from: { opacity: "0", transform: "translateY(6px)" },
+          to: { opacity: "1", transform: "translateY(0)" },
+        },
       },
       animation: {
-        "accordion-down": "accordion-down 0.2s ease-out",
-        "accordion-up": "accordion-up 0.2s ease-out",
+        "accordion-down": "accordion-down 0.22s cubic-bezier(0.16, 1, 0.3, 1)",
+        "accordion-up": "accordion-up 0.2s cubic-bezier(0.16, 1, 0.3, 1)",
+        "fade-in": "fade-in 0.24s cubic-bezier(0.16, 1, 0.3, 1)",
       },
     },
   },

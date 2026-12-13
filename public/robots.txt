@@ -1,14 +1,26 @@
-User-agent: Googlebot
-Allow: /
-
-User-agent: Bingbot
-Allow: /
-
-User-agent: Twitterbot
-Allow: /
-
-User-agent: facebookexternalhit
-Allow: /
-
 User-agent: *
 Allow: /
+Allow: /legal
+Allow: /privacy
+Allow: /terms
+Disallow: /dashboard
+Disallow: /scanner
+Disallow: /enhance
+Disallow: /results
+Disallow: /compare
+Disallow: /research
+Disallow: /library
+Disallow: /history
+Disallow: /settings
+Disallow: /wallet
+Disallow: /assistant
+Disallow: /field-explorer
+Disallow: /passport
+Disallow: /community/profile
+Disallow: /community/groups
+Disallow: /admin
+Disallow: /login
+Disallow: /reset-password
+Disallow: /api/
+
+Sitemap: /sitemap.xml

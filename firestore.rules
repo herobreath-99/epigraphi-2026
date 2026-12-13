@@ -1,0 +1,2006 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified()
+        && (
+          request.auth.token.email == 'haydert469@gmail.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // Private researcher profiles
+    match /profiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create, update: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasAll(['userId', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['userId', 'fullName', 'institution', 'email', 'avatarUrl', 'createdAt', 'updatedAt'])
+        && request.resource.data.userId is string
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.userId == userId
+        && isOptionalString(request.resource.data, 'fullName', 120)
+        && isOptionalString(request.resource.data, 'institution', 200)
+        && isOptionalString(request.resource.data, 'email', 254)
+        && isOptionalString(request.resource.data, 'avatarUrl', 1000)
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp
+        && (
+          (resource == null
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time)
+          || (resource != null
+            && request.resource.data.userId == resource.data.userId
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.updatedAt == request.time
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullName', 'institution', 'email', 'avatarUrl', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // Researcher-owned epigraphic scans + research workspace edits
+    match /scans/{scanId} {
+            allow get: if isSignedIn() && isValidId(scanId) && resource.data.userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create, update: if isVerified()
+        && isValidId(scanId)
+        && (request.resource.data.keys().hasAll(['userId', 'createdAt'])
+          && request.resource.data.keys().hasOnly([
+            'userId',
+            'title',
+            'scriptType',
+            'fragmentId',
+            'region',
+            'site',
+            'confidence',
+            'imageUrl',
+            'enhancedImageUrl',
+            'analysis',
+            'folderId',
+            'notes',
+            'tags',
+            'manualTranscription',
+            'ocrVersions',
+            'enhancedSettings',
+            'analysisStatus',
+            'sourceReliability',
+            'createdAt',
+            'updatedAt'
+          ])
+          && request.resource.data.userId is string
+          && request.resource.data.userId == request.auth.uid
+          && isOptionalString(request.resource.data, 'title', 200)
+          && isOptionalString(request.resource.data, 'scriptType', 100)
+          && isOptionalString(request.resource.data, 'fragmentId', 128)
+          && isOptionalString(request.resource.data, 'region', 200)
+          && isOptionalString(request.resource.data, 'site', 200)
+          && (!('confidence' in request.resource.data) || request.resource.data.confidence == null || (request.resource.data.confidence is number && request.resource.data.confidence >= 0 && request.resource.data.confidence <= 100))
+          && isOptionalString(request.resource.data, 'imageUrl', 300000)
+          && isOptionalString(request.resource.data, 'enhancedImageUrl', 300000)
+          && (!('analysis' in request.resource.data) || request.resource.data.analysis == null || request.resource.data.analysis is map)
+          && isOptionalString(request.resource.data, 'folderId', 128)
+          && isOptionalString(request.resource.data, 'notes', 8000)
+          && (!('tags' in request.resource.data) || request.resource.data.tags == null || (request.resource.data.tags is list && request.resource.data.tags.size() <= 20))
+          && isOptionalString(request.resource.data, 'manualTranscription', 8000)
+          && (!('ocrVersions' in request.resource.data) || request.resource.data.ocrVersions == null || (request.resource.data.ocrVersions is list && request.resource.data.ocrVersions.size() <= 15))
+          && (!('enhancedSettings' in request.resource.data) || request.resource.data.enhancedSettings == null || request.resource.data.enhancedSettings is map)
+          && isOptionalString(request.resource.data, 'analysisStatus', 40)
+          && isOptionalString(request.resource.data, 'sourceReliability', 40)
+          && request.resource.data.createdAt is timestamp
+          && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt == null || request.resource.data.updatedAt is timestamp))
+        && (
+          (resource == null
+        && request.resource.data.createdAt == request.time)
+          || (resource != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title', 'scriptType', 'region', 'site', 'confidence',
+          'enhancedImageUrl', 'analysis', 'folderId', 'notes', 'tags',
+          'manualTranscription', 'ocrVersions', 'enhancedSettings',
+          'analysisStatus', 'sourceReliability', 'updatedAt'
+        ]))
+        );
+      allow delete: if isVerified() && isValidId(scanId) && resource.data.userId == request.auth.uid;
+    }
+
+    // Researcher project folders
+    match /research_folders/{folderId} {
+            allow get: if isSignedIn() && isValidId(folderId) && resource.data.userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create, update: if isVerified()
+        && isValidId(folderId)
+        && (request.resource.data.keys().hasAll(['userId', 'name', 'createdAt', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['userId', 'name', 'description', 'color', 'createdAt', 'updatedAt'])
+          && request.resource.data.userId is string
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.name is string
+          && request.resource.data.name.size() >= 1
+          && request.resource.data.name.size() <= 120
+          && isOptionalString(request.resource.data, 'description', 500)
+          && isOptionalString(request.resource.data, 'color', 40)
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp)
+        && (
+          (resource == null
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time)
+          || (resource != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time)
+        );
+      allow delete: if isVerified() && isValidId(folderId) && resource.data.userId == request.auth.uid;
+    }
+
+    // Researcher credit wallets (balance + totalSpent == totalCredited invariant)
+    match /wallets/{userId} {
+            allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if false;
+      allow create, update: if isVerified()
+        && isValidId(userId)
+        && (request.resource.data.keys().hasAll(['userId', 'balance', 'totalCredited', 'totalSpent', 'currency', 'createdAt', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['userId', 'balance', 'totalCredited', 'totalSpent', 'currency', 'createdAt', 'updatedAt'])
+          && request.resource.data.userId is string
+          && isValidId(request.resource.data.userId)
+          && request.resource.data.userId == userId
+          && request.resource.data.balance is int
+          && request.resource.data.totalCredited is int
+          && request.resource.data.totalSpent is int
+          && request.resource.data.balance >= 0
+          && request.resource.data.totalCredited >= 0
+          && request.resource.data.totalSpent >= 0
+          && request.resource.data.balance + request.resource.data.totalSpent == request.resource.data.totalCredited
+          && request.resource.data.currency is string
+          && request.resource.data.currency.size() <= 16
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp)
+        && (
+          (resource == null
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && (
+          (request.auth.uid == userId && request.resource.data.balance == 5 && request.resource.data.totalCredited == 5 && request.resource.data.totalSpent == 0)
+          || isAdmin()
+        ))
+          || (resource != null
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          (request.auth.uid == userId && request.resource.data.totalCredited == resource.data.totalCredited)
+          || (isAdmin() && request.resource.data.totalCredited >= resource.data.totalCredited && request.resource.data.totalSpent == resource.data.totalSpent)
+        ))
+        );
+      allow delete: if false;
+    }
+
+    // Immutable wallet ledger
+    match /wallet_transactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(txId)
+        && request.resource.data.keys().hasAll(['userId', 'type', 'creditsDelta', 'balanceAfter', 'description', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['userId', 'type', 'creditsDelta', 'amountDzd', 'balanceAfter', 'description', 'referenceId', 'createdAt'])
+        && request.resource.data.userId is string
+        && isValidId(request.resource.data.userId)
+        && request.resource.data.type in ['welcome', 'analysis_debit', 'analysis_refund', 'ccp_topup']
+        && request.resource.data.creditsDelta is int
+        && (!('amountDzd' in request.resource.data) || request.resource.data.amountDzd == null || request.resource.data.amountDzd is int)
+        && request.resource.data.balanceAfter is int
+        && request.resource.data.balanceAfter >= 0
+        && request.resource.data.description is string
+        && request.resource.data.description.size() >= 1
+        && request.resource.data.description.size() <= 300
+        && isOptionalString(request.resource.data, 'referenceId', 160)
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.createdAt == request.time
+        && (
+          (request.resource.data.userId == request.auth.uid && request.resource.data.type in ['welcome', 'analysis_debit', 'analysis_refund'])
+          || (isAdmin() && request.resource.data.type == 'ccp_topup')
+        );
+      allow update, delete: if false;
+    }
+
+    // Manual CCP top-up verification requests (Admin terminal state locking)
+    match /ccp_requests/{requestId} {
+            allow get: if isSignedIn() && isValidId(requestId) && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create, update: if isVerified()
+        && isValidId(requestId)
+        && (request.resource.data.keys().hasAll(['userId', 'packageId', 'credits', 'amountDzd', 'reference', 'status', 'createdAt'])
+          && request.resource.data.keys().hasOnly([
+            'userId',
+            'userEmail',
+            'userName',
+            'packageId',
+            'credits',
+            'amountDzd',
+            'reference',
+            'senderAccount',
+            'receiptNote',
+            'receiptImageUrl',
+            'status',
+            'adminNote',
+            'reviewedBy',
+            'reviewedAt',
+            'createdAt'
+          ])
+          && request.resource.data.userId is string
+          && isValidId(request.resource.data.userId)
+          && isOptionalString(request.resource.data, 'userEmail', 254)
+          && isOptionalString(request.resource.data, 'userName', 120)
+          && request.resource.data.packageId is string
+          && request.resource.data.packageId.size() >= 1
+          && request.resource.data.packageId.size() <= 64
+          && request.resource.data.credits is int
+          && request.resource.data.credits > 0
+          && request.resource.data.credits <= 500
+          && request.resource.data.amountDzd is int
+          && request.resource.data.amountDzd > 0
+          && request.resource.data.amountDzd <= 1000000
+          && request.resource.data.reference is string
+          && request.resource.data.reference.size() >= 3
+          && request.resource.data.reference.size() <= 120
+          && isOptionalString(request.resource.data, 'senderAccount', 120)
+          && isOptionalString(request.resource.data, 'receiptNote', 600)
+          && isOptionalString(request.resource.data, 'receiptImageUrl', 300000)
+          && request.resource.data.status in ['pending', 'approved', 'rejected']
+          && isOptionalString(request.resource.data, 'adminNote', 500)
+          && isOptionalString(request.resource.data, 'reviewedBy', 128)
+          && (!('reviewedAt' in request.resource.data) || request.resource.data.reviewedAt == null || request.resource.data.reviewedAt is timestamp)
+          && request.resource.data.createdAt is timestamp)
+        && (
+          (resource == null
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time)
+          || (resource != null && isAdmin()
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['approved', 'rejected']
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.credits == resource.data.credits
+        && request.resource.data.amountDzd == resource.data.amountDzd
+        && request.resource.data.reference == resource.data.reference
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.reviewedBy == request.auth.uid
+        && request.resource.data.reviewedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'adminNote', 'reviewedBy', 'reviewedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // Owner-isolated comparative epigraphy sessions
+    match /comparison_sessions/{sessionId} {
+            allow get: if isSignedIn() && isValidId(sessionId) && resource.data.userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create, update: if isVerified()
+        && isValidId(sessionId)
+        && (request.resource.data.keys().hasAll(['userId', 'title', 'language', 'items', 'createdAt', 'updatedAt'])
+          && request.resource.data.keys().hasOnly([
+            'userId',
+            'clientRequestId',
+            'title',
+            'description',
+            'language',
+            'items',
+            'visualSettings',
+            'letterAnnotations',
+            'similarityMetrics',
+            'confirmedNotes',
+            'hypotheses',
+            'edcsLinks',
+            'createdAt',
+            'updatedAt'
+          ])
+          && request.resource.data.userId is string
+          && request.resource.data.userId == request.auth.uid
+          && isOptionalString(request.resource.data, 'clientRequestId', 128)
+          && request.resource.data.title is string
+          && request.resource.data.title.size() >= 1
+          && request.resource.data.title.size() <= 200
+          && isOptionalString(request.resource.data, 'description', 2000)
+          && request.resource.data.language in ['ar', 'fr', 'en']
+          && request.resource.data.items is list
+          && request.resource.data.items.size() >= 2
+          && request.resource.data.items.size() <= 8
+          && request.resource.data.items[0] is map
+          && (!('visualSettings' in request.resource.data) || request.resource.data.visualSettings == null || request.resource.data.visualSettings is map)
+          && (!('letterAnnotations' in request.resource.data) || request.resource.data.letterAnnotations == null || (request.resource.data.letterAnnotations is list && request.resource.data.letterAnnotations.size() <= 40 && (request.resource.data.letterAnnotations.size() == 0 || request.resource.data.letterAnnotations[0] is map)))
+          && (!('similarityMetrics' in request.resource.data) || request.resource.data.similarityMetrics == null || request.resource.data.similarityMetrics is map)
+          && isOptionalString(request.resource.data, 'confirmedNotes', 8000)
+          && isOptionalString(request.resource.data, 'hypotheses', 8000)
+          && (!('edcsLinks' in request.resource.data) || request.resource.data.edcsLinks == null || (request.resource.data.edcsLinks is list && request.resource.data.edcsLinks.size() <= 12 && (request.resource.data.edcsLinks.size() == 0 || request.resource.data.edcsLinks[0] is map)))
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp)
+        && (
+          (resource == null
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time)
+          || (resource != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title',
+          'description',
+          'language',
+          'items',
+          'visualSettings',
+          'letterAnnotations',
+          'similarityMetrics',
+          'confirmedNotes',
+          'hypotheses',
+          'edcsLinks',
+          'updatedAt'
+        ]))
+        );
+      allow delete: if isVerified() && isValidId(sessionId) && resource.data.userId == request.auth.uid;
+    }
+
+    // Field documentation records: private drafts by default, public atlas visibility strictly gated by admin review
+    match /field_records/{recordId} {
+            allow get: if isValidId(recordId) && (
+        (resource.data.visibility == 'public' && resource.data.reviewStatus == 'accepted')
+        || (isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin()))
+      );
+      allow list: if (resource.data.visibility == 'public' && resource.data.reviewStatus == 'accepted')
+        || (isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin()));
+      allow create, update: if isVerified()
+        && isValidId(recordId)
+        && (request.resource.data.keys().hasAll([
+            'userId',
+            'title',
+            'latitude',
+            'longitude',
+            'coordinateStatus',
+            'reviewStatus',
+            'visibility',
+            'verificationLabel',
+            'revision',
+            'photoCount',
+            'createdAt',
+            'updatedAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'userId',
+            'clientRequestId',
+            'revision',
+            'digitalPassportId',
+            'title',
+            'description',
+            'siteName',
+            'siteSlug',
+            'region',
+            'discoverySource',
+            'civilization',
+            'periodEstimate',
+            'scriptType',
+            'language',
+            'material',
+            'surfaceState',
+            'inscriptionOrientation',
+            'researcherNotes',
+            'latitude',
+            'longitude',
+            'gpsAccuracyMeters',
+            'capturedAt',
+            'coordinateStatus',
+            'primaryPhotoThumb',
+            'perceptualHash',
+            'photoCount',
+            'extractedTextHint',
+            'legacyIdHint',
+            'reviewStatus',
+            'visibility',
+            'verificationLabel',
+            'reviewReason',
+            'reviewedBy',
+            'reviewedAt',
+            'linkedExistingId',
+            'linkedScanId',
+            'createdAt',
+            'updatedAt'
+          ])
+          && request.resource.data.userId is string
+          && isValidId(request.resource.data.userId)
+          && isOptionalString(request.resource.data, 'clientRequestId', 128)
+          && request.resource.data.revision is int
+          && request.resource.data.revision >= 1
+          && request.resource.data.revision <= 100000
+          && isOptionalString(request.resource.data, 'digitalPassportId', 64)
+          && request.resource.data.title is string
+          && request.resource.data.title.size() >= 1
+          && request.resource.data.title.size() <= 200
+          && isOptionalString(request.resource.data, 'description', 4000)
+          && isOptionalString(request.resource.data, 'siteName', 200)
+          && isOptionalString(request.resource.data, 'siteSlug', 100)
+          && isOptionalString(request.resource.data, 'region', 200)
+          && isOptionalString(request.resource.data, 'discoverySource', 120)
+          && isOptionalString(request.resource.data, 'civilization', 100)
+          && isOptionalString(request.resource.data, 'periodEstimate', 160)
+          && isOptionalString(request.resource.data, 'scriptType', 100)
+          && isOptionalString(request.resource.data, 'language', 100)
+          && isOptionalString(request.resource.data, 'material', 120)
+          && isOptionalString(request.resource.data, 'surfaceState', 200)
+          && isOptionalString(request.resource.data, 'inscriptionOrientation', 120)
+          && isOptionalString(request.resource.data, 'researcherNotes', 8000)
+          && request.resource.data.latitude is number
+          && request.resource.data.latitude >= -90
+          && request.resource.data.latitude <= 90
+          && request.resource.data.longitude is number
+          && request.resource.data.longitude >= -180
+          && request.resource.data.longitude <= 180
+          && (!('gpsAccuracyMeters' in request.resource.data) || request.resource.data.gpsAccuracyMeters == null || (request.resource.data.gpsAccuracyMeters is number && request.resource.data.gpsAccuracyMeters >= 0 && request.resource.data.gpsAccuracyMeters <= 50000))
+          && isOptionalString(request.resource.data, 'capturedAt', 64)
+          && request.resource.data.coordinateStatus in ['gps_estimated', 'human_reviewed', 'site_approximate']
+          && isOptionalString(request.resource.data, 'primaryPhotoThumb', 300000)
+          && isOptionalString(request.resource.data, 'perceptualHash', 64)
+          && request.resource.data.photoCount is int
+          && request.resource.data.photoCount >= 0
+          && request.resource.data.photoCount <= 20
+          && isOptionalString(request.resource.data, 'extractedTextHint', 4000)
+          && isOptionalString(request.resource.data, 'legacyIdHint', 120)
+          && request.resource.data.reviewStatus in ['draft', 'submitted', 'under_review', 'needs_more_info', 'accepted', 'rejected']
+          && request.resource.data.visibility in ['private', 'public']
+          && request.resource.data.verificationLabel in ['pending_verification', 'accepted_field_discovery', 'verified']
+          && isOptionalString(request.resource.data, 'reviewReason', 1000)
+          && isOptionalString(request.resource.data, 'reviewedBy', 128)
+          && (!('reviewedAt' in request.resource.data) || request.resource.data.reviewedAt == null || request.resource.data.reviewedAt is timestamp)
+          && isOptionalString(request.resource.data, 'linkedExistingId', 128)
+          && isOptionalString(request.resource.data, 'linkedScanId', 128)
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp)
+        && (
+          (resource == null
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.reviewStatus in ['draft', 'submitted']
+        && request.resource.data.visibility == 'private'
+        && request.resource.data.verificationLabel == 'pending_verification'
+        && (!('reviewedBy' in request.resource.data) || request.resource.data.reviewedBy == null)
+        && (!('reviewedAt' in request.resource.data) || request.resource.data.reviewedAt == null)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time)
+          || (resource != null
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            resource.data.userId == request.auth.uid
+            && resource.data.reviewStatus in ['draft', 'needs_more_info', 'submitted']
+            && request.resource.data.reviewStatus in ['draft', 'submitted']
+            && request.resource.data.visibility == 'private'
+            && request.resource.data.verificationLabel == 'pending_verification'
+            && request.resource.data.reviewedBy == resource.data.reviewedBy
+            && request.resource.data.reviewedAt == resource.data.reviewedAt
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'title',
+              'description',
+              'siteName',
+              'siteSlug',
+              'region',
+              'discoverySource',
+              'civilization',
+              'periodEstimate',
+              'scriptType',
+              'language',
+              'material',
+              'surfaceState',
+              'inscriptionOrientation',
+              'researcherNotes',
+              'latitude',
+              'longitude',
+              'gpsAccuracyMeters',
+              'capturedAt',
+              'coordinateStatus',
+              'primaryPhotoThumb',
+              'perceptualHash',
+              'photoCount',
+              'extractedTextHint',
+              'legacyIdHint',
+              'reviewStatus',
+              'revision',
+              'linkedScanId',
+              'updatedAt'
+            ])
+          )
+          || (
+            resource.data.userId == request.auth.uid
+            && request.resource.data.reviewStatus == resource.data.reviewStatus
+            && request.resource.data.visibility == resource.data.visibility
+            && request.resource.data.verificationLabel == resource.data.verificationLabel
+            && request.resource.data.reviewedBy == resource.data.reviewedBy
+            && request.resource.data.reviewedAt == resource.data.reviewedAt
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['linkedScanId', 'revision', 'updatedAt'])
+          )
+          || (
+            isAdmin()
+            && request.resource.data.reviewStatus in ['under_review', 'needs_more_info', 'accepted', 'rejected']
+            && request.resource.data.reviewedBy == request.auth.uid
+            && request.resource.data.reviewedAt == request.time
+            && (
+              request.resource.data.reviewStatus == 'accepted'
+              || (request.resource.data.visibility == 'private' && request.resource.data.verificationLabel == 'pending_verification')
+            )
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'reviewStatus',
+              'visibility',
+              'verificationLabel',
+              'reviewReason',
+              'reviewedBy',
+              'reviewedAt',
+              'linkedExistingId',
+              'digitalPassportId',
+              'coordinateStatus',
+              'revision',
+              'updatedAt'
+            ])
+          )
+        ))
+        );
+      allow delete: if isVerified()
+        && isValidId(recordId)
+        && resource.data.userId == request.auth.uid
+        && resource.data.reviewStatus in ['draft', 'rejected', 'needs_more_info'];
+
+      match /media/{mediaId} {
+                allow get: if isValidId(recordId) && isValidId(mediaId) && (
+          resource.data.publicAccess == true
+          || (isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin()))
+        );
+        allow list: if resource.data.publicAccess == true
+          || (isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin()));
+        allow create, update: if isVerified()
+          && isValidId(recordId)
+          && (request.resource.data.keys().hasAll(['userId', 'publicAccess', 'role', 'mimeType', 'createdAt'])
+            && request.resource.data.keys().hasOnly([
+              'userId',
+              'publicAccess',
+              'role',
+              'mimeType',
+              'width',
+              'height',
+              'perceptualHash',
+              'thumbnailUrl',
+              'caption',
+              'capturedAt',
+              'createdAt'
+            ])
+            && request.resource.data.userId is string
+            && isValidId(request.resource.data.userId)
+            && request.resource.data.publicAccess is bool
+            && request.resource.data.role in ['overview', 'closeup', 'raking_light', 'scale', 'video_poster']
+            && request.resource.data.mimeType is string
+            && request.resource.data.mimeType.size() >= 3
+            && request.resource.data.mimeType.size() <= 80
+            && (!('width' in request.resource.data) || request.resource.data.width == null || (request.resource.data.width is int && request.resource.data.width > 0 && request.resource.data.width <= 20000))
+            && (!('height' in request.resource.data) || request.resource.data.height == null || (request.resource.data.height is int && request.resource.data.height > 0 && request.resource.data.height <= 20000))
+            && isOptionalString(request.resource.data, 'perceptualHash', 64)
+            && isOptionalString(request.resource.data, 'thumbnailUrl', 280000)
+            && isOptionalString(request.resource.data, 'caption', 300)
+            && isOptionalString(request.resource.data, 'capturedAt', 64)
+            && request.resource.data.createdAt is timestamp)
+          && (
+            (resource == null
+          && isValidId(mediaId)
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.publicAccess == false
+          && request.resource.data.createdAt == request.time
+          && exists(/databases/$(database)/documents/field_records/$(recordId))
+          && get(/databases/$(database)/documents/field_records/$(recordId)).data.userId == request.auth.uid)
+            || (resource != null
+          && isValidId(mediaId)
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && (
+            (
+              request.auth.uid == resource.data.userId
+              && request.resource.data.publicAccess == resource.data.publicAccess
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['caption', 'role'])
+            )
+            || (
+              isAdmin()
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['publicAccess'])
+            )
+          ))
+          );
+        allow delete: if isVerified()
+          && isValidId(recordId)
+          && isValidId(mediaId)
+          && resource.data.userId == request.auth.uid
+          && resource.data.publicAccess == false;
+      }
+
+      match /notes/{noteId} {
+                allow get: if isSignedIn() && isValidId(recordId) && isValidId(noteId) && (resource.data.userId == request.auth.uid || isAdmin());
+        allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+        allow create, update: if isVerified()
+          && isValidId(recordId)
+          && (request.resource.data.keys().hasAll(['userId', 'category', 'content', 'createdAt', 'updatedAt'])
+            && request.resource.data.keys().hasOnly(['userId', 'category', 'content', 'authorName', 'createdAt', 'updatedAt'])
+            && request.resource.data.userId is string
+            && isValidId(request.resource.data.userId)
+            && request.resource.data.category in ['physical', 'preservation', 'fractures', 'visible_letters', 'illegible_zones', 'lighting', 'capture_difficulty', 'general']
+            && request.resource.data.content is string
+            && request.resource.data.content.size() >= 1
+            && request.resource.data.content.size() <= 4000
+            && isOptionalString(request.resource.data, 'authorName', 120)
+            && request.resource.data.createdAt is timestamp
+            && request.resource.data.updatedAt is timestamp)
+          && (
+            (resource == null
+          && isValidId(noteId)
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time
+          && exists(/databases/$(database)/documents/field_records/$(recordId))
+          && get(/databases/$(database)/documents/field_records/$(recordId)).data.userId == request.auth.uid)
+            || (resource != null
+          && isValidId(noteId)
+          && resource.data.userId == request.auth.uid
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['category', 'content', 'authorName', 'updatedAt']))
+          );
+        allow delete: if isVerified() && isValidId(recordId) && isValidId(noteId) && resource.data.userId == request.auth.uid;
+      }
+    }
+
+    // Immutable review & duplicate resolution audit trail
+    match /field_review_history/{historyId} {
+      allow get: if isSignedIn() && isValidId(historyId) && (resource.data.recordOwnerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.recordOwnerId == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(historyId)
+        && request.resource.data.keys().hasAll(['recordId', 'recordOwnerId', 'actorId', 'fromStatus', 'toStatus', 'createdAt'])
+        && request.resource.data.keys().hasOnly([
+          'recordId',
+          'recordOwnerId',
+          'actorId',
+          'actorEmail',
+          'fromStatus',
+          'toStatus',
+          'reason',
+          'linkedExistingId',
+          'createdAt'
+        ])
+        && request.resource.data.recordId is string
+        && isValidId(request.resource.data.recordId)
+        && request.resource.data.recordOwnerId is string
+        && isValidId(request.resource.data.recordOwnerId)
+        && request.resource.data.actorId is string
+        && isValidId(request.resource.data.actorId)
+        && isOptionalString(request.resource.data, 'actorEmail', 254)
+        && request.resource.data.fromStatus is string
+        && request.resource.data.fromStatus.size() <= 40
+        && request.resource.data.toStatus is string
+        && request.resource.data.toStatus.size() <= 40
+        && isOptionalString(request.resource.data, 'reason', 1000)
+        && isOptionalString(request.resource.data, 'linkedExistingId', 128)
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.actorId == request.auth.uid
+        && (
+          (request.resource.data.recordOwnerId == request.auth.uid && request.resource.data.toStatus in ['draft', 'submitted'])
+          || isAdmin()
+        );
+      allow update, delete: if false;
+    }
+
+    // Public archaeological site researcher notes
+    match /site_notes/{noteId} {
+            allow get: if isValidId(noteId);
+      allow list: if true;
+      allow create, update: if isVerified()
+        && isValidId(noteId)
+        && (request.resource.data.keys().hasAll(['userId', 'siteSlug', 'content', 'createdAt', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['userId', 'siteSlug', 'authorName', 'content', 'createdAt', 'updatedAt'])
+          && request.resource.data.userId is string
+          && isValidId(request.resource.data.userId)
+          && request.resource.data.siteSlug is string
+          && request.resource.data.siteSlug.size() >= 1
+          && request.resource.data.siteSlug.size() <= 100
+          && isOptionalString(request.resource.data, 'authorName', 120)
+          && request.resource.data.content is string
+          && request.resource.data.content.size() >= 2
+          && request.resource.data.content.size() <= 2000
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp)
+        && (
+          (resource == null
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time)
+          || (resource != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.siteSlug == resource.data.siteSlug
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['content', 'authorName', 'updatedAt']))
+        );
+      allow delete: if isVerified() && isValidId(noteId) && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    // Owner-isolated Epigraphi AI conversations & messages
+    match /ai_conversations/{conversationId} {
+            allow get: if isSignedIn() && isValidId(conversationId) && resource.data.userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create, update: if isVerified()
+        && isValidId(conversationId)
+        && (request.resource.data.keys().hasAll(['userId', 'title', 'language', 'messageCount', 'isPinned', 'createdAt', 'updatedAt'])
+          && request.resource.data.keys().hasOnly([
+            'userId', 'title', 'language', 'contextRoute', 'contextType',
+            'contextRefId', 'contextSummary', 'messageCount', 'lastMessagePreview',
+            'isPinned', 'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.userId is string
+          && isValidId(request.resource.data.userId)
+          && request.resource.data.title is string
+          && request.resource.data.title.size() >= 1
+          && request.resource.data.title.size() <= 200
+          && request.resource.data.language in ['ar', 'fr', 'en']
+          && isOptionalString(request.resource.data, 'contextRoute', 120)
+          && (!('contextType' in request.resource.data) || request.resource.data.contextType == null || request.resource.data.contextType in ['general', 'lab', 'results', 'compare', 'atlas', 'field', 'passport', 'research', 'community'])
+          && isOptionalString(request.resource.data, 'contextRefId', 128)
+          && isOptionalString(request.resource.data, 'contextSummary', 1000)
+          && request.resource.data.messageCount is int
+          && request.resource.data.messageCount >= 0
+          && request.resource.data.messageCount <= 1000
+          && isOptionalString(request.resource.data, 'lastMessagePreview', 300)
+          && request.resource.data.isPinned is bool
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp)
+        && (
+          (resource == null
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time)
+          || (resource != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title', 'language', 'contextRoute', 'contextType', 'contextRefId',
+          'contextSummary', 'messageCount', 'lastMessagePreview', 'isPinned', 'updatedAt'
+        ]))
+        );
+      allow delete: if isVerified() && isValidId(conversationId) && resource.data.userId == request.auth.uid;
+
+      match /messages/{messageId} {
+                allow get: if isSignedIn() && isValidId(conversationId) && isValidId(messageId)
+          && resource.data.userId == request.auth.uid
+          && exists(/databases/$(database)/documents/ai_conversations/$(conversationId))
+          && get(/databases/$(database)/documents/ai_conversations/$(conversationId)).data.userId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+        allow create, update: if isVerified()
+          && isValidId(conversationId)
+          && (request.resource.data.keys().hasAll(['userId', 'role', 'content', 'saved', 'createdAt'])
+            && request.resource.data.keys().hasOnly([
+              'userId', 'role', 'content', 'toolUsed', 'targetLanguage',
+              'epistemicLabel', 'ragSources', 'suggestedSiteId', 'followUps',
+              'saved', 'attachmentLabel', 'createdAt'
+            ])
+            && request.resource.data.userId is string
+            && isValidId(request.resource.data.userId)
+            && request.resource.data.role in ['user', 'assistant']
+            && request.resource.data.content is string
+            && request.resource.data.content.size() >= 1
+            && request.resource.data.content.size() <= 16000
+            && isOptionalString(request.resource.data, 'toolUsed', 64)
+            && isOptionalString(request.resource.data, 'targetLanguage', 16)
+            && isOptionalString(request.resource.data, 'epistemicLabel', 64)
+            && (!('ragSources' in request.resource.data) || request.resource.data.ragSources == null || (request.resource.data.ragSources is list && request.resource.data.ragSources.size() <= 16))
+            && isOptionalString(request.resource.data, 'suggestedSiteId', 128)
+            && (!('followUps' in request.resource.data) || request.resource.data.followUps == null || (request.resource.data.followUps is list && request.resource.data.followUps.size() <= 6))
+            && request.resource.data.saved is bool
+            && isOptionalString(request.resource.data, 'attachmentLabel', 200)
+            && request.resource.data.createdAt is timestamp)
+          && (
+            (resource == null
+          && isValidId(messageId)
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && exists(/databases/$(database)/documents/ai_conversations/$(conversationId))
+          && get(/databases/$(database)/documents/ai_conversations/$(conversationId)).data.userId == request.auth.uid)
+            || (resource != null
+          && isValidId(messageId)
+          && resource.data.userId == request.auth.uid
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['saved']))
+          );
+        allow delete: if isVerified() && isValidId(conversationId) && isValidId(messageId) && resource.data.userId == request.auth.uid;
+      }
+    }
+
+    // Global admin-managed Epigraphi AI settings
+    match /ai_settings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId) && settingId == 'global';
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && isValidId(settingId)
+        && settingId == 'global'
+        && request.resource.data.keys().hasAll([
+          'enabled', 'defaultModel', 'maxResponseMode', 'freeChatEnabled',
+          'toolCreditCost', 'dailyFreeLimitPerUser', 'enableLocalRag',
+          'enableEdcsRag', 'enableCommunityRag', 'showBetaBanner', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'enabled', 'defaultModel', 'maxResponseMode', 'freeChatEnabled',
+          'toolCreditCost', 'dailyFreeLimitPerUser', 'enableLocalRag',
+          'enableEdcsRag', 'enableCommunityRag', 'showBetaBanner',
+          'updatedBy', 'updatedAt'
+        ])
+        && request.resource.data.enabled is bool
+        && request.resource.data.defaultModel in ['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-4-neon']
+        && request.resource.data.maxResponseMode in ['concise', 'balanced', 'scholarly_detailed']
+        && request.resource.data.freeChatEnabled is bool
+        && request.resource.data.toolCreditCost is int
+        && request.resource.data.toolCreditCost >= 0
+        && request.resource.data.toolCreditCost <= 10
+        && request.resource.data.dailyFreeLimitPerUser is int
+        && request.resource.data.dailyFreeLimitPerUser >= 1
+        && request.resource.data.dailyFreeLimitPerUser <= 500
+        && request.resource.data.enableLocalRag is bool
+        && request.resource.data.enableEdcsRag is bool
+        && request.resource.data.enableCommunityRag is bool
+        && request.resource.data.showBetaBanner is bool
+        && isOptionalString(request.resource.data, 'updatedBy', 128)
+        && request.resource.data.updatedAt is timestamp
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Immutable AI usage & credit idempotency log
+    match /ai_usage_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(logId)
+        && request.resource.data.keys().hasAll(['userId', 'clientRequestId', 'tool', 'model', 'language', 'creditsCharged', 'status', 'sourceCount', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['userId', 'clientRequestId', 'tool', 'model', 'language', 'creditsCharged', 'status', 'errorMessage', 'sourceCount', 'createdAt'])
+        && request.resource.data.userId is string
+        && isValidId(request.resource.data.userId)
+        && request.resource.data.clientRequestId is string
+        && request.resource.data.clientRequestId.size() >= 4
+        && request.resource.data.clientRequestId.size() <= 128
+        && request.resource.data.tool is string
+        && request.resource.data.tool.size() >= 1
+        && request.resource.data.tool.size() <= 64
+        && request.resource.data.model is string
+        && request.resource.data.model.size() >= 1
+        && request.resource.data.model.size() <= 80
+        && request.resource.data.language in ['ar', 'fr', 'en']
+        && request.resource.data.creditsCharged is int
+        && request.resource.data.creditsCharged >= 0
+        && request.resource.data.creditsCharged <= 10
+        && request.resource.data.status in ['success', 'error', 'refunded']
+        && isOptionalString(request.resource.data, 'errorMessage', 500)
+        && request.resource.data.sourceCount is int
+        && request.resource.data.sourceCount >= 0
+        && request.resource.data.sourceCount <= 50
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Zero-PII public researcher community profiles (verification & moderation strictly admin-only)
+    match /community_profiles/{userId} {
+            allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn();
+      allow create, update: if isVerified()
+        && isValidId(userId)
+        && (request.resource.data.keys().hasAll([
+            'userId', 'displayName', 'verifiedResearcher', 'showBio',
+            'showInstitution', 'showActivity', 'showPublicPassports',
+            'accountStatus', 'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'userId', 'displayName', 'avatarUrl', 'bio', 'institution',
+            'specializations', 'languages', 'interests', 'verifiedResearcher',
+            'verifiedBadgeNote', 'showBio', 'showInstitution', 'showActivity',
+            'showPublicPassports', 'accountStatus', 'suspensionReason',
+            'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.userId is string
+          && isValidId(request.resource.data.userId)
+          && request.resource.data.userId == userId
+          && request.resource.data.displayName is string
+          && request.resource.data.displayName.size() >= 2
+          && request.resource.data.displayName.size() <= 80
+          && isOptionalString(request.resource.data, 'avatarUrl', 1000)
+          && isOptionalString(request.resource.data, 'bio', 1500)
+          && isOptionalString(request.resource.data, 'institution', 180)
+          && (!('specializations' in request.resource.data) || request.resource.data.specializations == null || (request.resource.data.specializations is list && request.resource.data.specializations.size() <= 12))
+          && (!('languages' in request.resource.data) || request.resource.data.languages == null || (request.resource.data.languages is list && request.resource.data.languages.size() <= 6))
+          && (!('interests' in request.resource.data) || request.resource.data.interests == null || (request.resource.data.interests is list && request.resource.data.interests.size() <= 12))
+          && request.resource.data.verifiedResearcher is bool
+          && isOptionalString(request.resource.data, 'verifiedBadgeNote', 200)
+          && request.resource.data.showBio is bool
+          && request.resource.data.showInstitution is bool
+          && request.resource.data.showActivity is bool
+          && request.resource.data.showPublicPassports is bool
+          && request.resource.data.accountStatus in ['active', 'warned', 'suspended']
+          && isOptionalString(request.resource.data, 'suspensionReason', 400)
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp)
+        && (
+          (resource == null
+        && request.auth.uid == userId
+        && request.resource.data.verifiedResearcher == false
+        && request.resource.data.accountStatus == 'active'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time)
+          || (resource != null
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            request.auth.uid == userId
+            && request.resource.data.verifiedResearcher == resource.data.verifiedResearcher
+            && request.resource.data.verifiedBadgeNote == resource.data.verifiedBadgeNote
+            && request.resource.data.accountStatus == resource.data.accountStatus
+            && request.resource.data.suspensionReason == resource.data.suspensionReason
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'displayName', 'avatarUrl', 'bio', 'institution',
+              'specializations', 'languages', 'interests', 'showBio',
+              'showInstitution', 'showActivity', 'showPublicPassports', 'updatedAt'
+            ])
+          )
+          || (
+            isAdmin()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'verifiedResearcher', 'verifiedBadgeNote', 'accountStatus',
+              'suspensionReason', 'updatedAt'
+            ])
+          )
+        ))
+        );
+      allow delete: if false;
+    }
+
+    // Scientific community posts, publications, discussions & Q&A
+    match /community_posts/{postId} {
+            allow get: if isSignedIn() && isValidId(postId) && (
+        (resource.data.status == 'published' && (resource.data.groupId == null || resource.data.groupVisibility == 'public' || request.auth.uid in resource.data.memberIds))
+        || resource.data.authorId == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        (resource.data.status == 'published' && (resource.data.groupId == null || resource.data.groupVisibility == 'public' || request.auth.uid in resource.data.memberIds))
+        || resource.data.authorId == request.auth.uid
+        || isAdmin()
+      );
+      allow create, update: if isVerified()
+        && isValidId(postId)
+        && (request.resource.data.keys().hasAll([
+            'authorId', 'authorName', 'authorVerifiedSnapshot', 'status',
+            'kind', 'category', 'title', 'body', 'peerReviewRequested',
+            'commentCount', 'reactionCount', 'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'authorId', 'authorName', 'authorAvatar', 'authorVerifiedSnapshot',
+            'status', 'kind', 'category', 'groupId', 'groupVisibility', 'memberIds',
+            'title', 'body', 'epigraphicExcerpt', 'references', 'tags', 'mediaUrls',
+            'linkedRecordType', 'linkedRecordId', 'linkedPassportSnapshot',
+            'peerReviewRequested', 'commentCount', 'reactionCount', 'moderationReason',
+            'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.authorId is string
+          && isValidId(request.resource.data.authorId)
+          && request.resource.data.authorName is string
+          && request.resource.data.authorName.size() >= 1
+          && request.resource.data.authorName.size() <= 100
+          && isOptionalString(request.resource.data, 'authorAvatar', 1000)
+          && request.resource.data.authorVerifiedSnapshot is bool
+          && request.resource.data.status in ['draft', 'published', 'hidden', 'removed']
+          && request.resource.data.kind in ['publication', 'discussion', 'question']
+          && request.resource.data.category in [
+            'inscription_reading', 'translation', 'historical_analysis',
+            'archaeological_discovery', 'inscription_comparison',
+            'research_question', 'scientific_review', 'study_article'
+          ]
+          && isOptionalString(request.resource.data, 'groupId', 128)
+          && (!('groupVisibility' in request.resource.data) || request.resource.data.groupVisibility == null || request.resource.data.groupVisibility in ['public', 'private', 'approval'])
+          && (!('memberIds' in request.resource.data) || request.resource.data.memberIds == null || (request.resource.data.memberIds is list && request.resource.data.memberIds.size() <= 200))
+          && request.resource.data.title is string
+          && request.resource.data.title.size() >= 2
+          && request.resource.data.title.size() <= 200
+          && request.resource.data.body is string
+          && request.resource.data.body.size() >= 2
+          && request.resource.data.body.size() <= 12000
+          && isOptionalString(request.resource.data, 'epigraphicExcerpt', 4000)
+          && (!('references' in request.resource.data) || request.resource.data.references == null || (request.resource.data.references is list && request.resource.data.references.size() <= 20))
+          && (!('tags' in request.resource.data) || request.resource.data.tags == null || (request.resource.data.tags is list && request.resource.data.tags.size() <= 15))
+          && (!('mediaUrls' in request.resource.data) || request.resource.data.mediaUrls == null || (request.resource.data.mediaUrls is list && request.resource.data.mediaUrls.size() <= 4))
+          && (!('linkedRecordType' in request.resource.data) || request.resource.data.linkedRecordType == null || request.resource.data.linkedRecordType in ['scan', 'field_record', 'passport', 'site'])
+          && isOptionalString(request.resource.data, 'linkedRecordId', 128)
+          && (!('linkedPassportSnapshot' in request.resource.data) || request.resource.data.linkedPassportSnapshot == null || request.resource.data.linkedPassportSnapshot is map)
+          && request.resource.data.peerReviewRequested is bool
+          && request.resource.data.commentCount is int
+          && request.resource.data.commentCount >= 0
+          && request.resource.data.commentCount <= 50000
+          && request.resource.data.reactionCount is int
+          && request.resource.data.reactionCount >= 0
+          && request.resource.data.reactionCount <= 50000
+          && isOptionalString(request.resource.data, 'moderationReason', 500)
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp)
+        && (
+          (resource == null
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.status in ['draft', 'published']
+        && request.resource.data.commentCount == 0
+        && request.resource.data.reactionCount == 0
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time)
+          || (resource != null
+        && request.resource.data.authorId == resource.data.authorId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            resource.data.authorId == request.auth.uid
+            && request.resource.data.status in ['draft', 'published']
+            && resource.data.status in ['draft', 'published']
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'title', 'body', 'epigraphicExcerpt', 'category', 'kind',
+              'references', 'tags', 'mediaUrls', 'linkedRecordType',
+              'linkedRecordId', 'linkedPassportSnapshot', 'peerReviewRequested',
+              'status', 'updatedAt'
+            ])
+          )
+          || (
+            resource.data.status == 'published'
+            && request.resource.data.status == resource.data.status
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['commentCount', 'reactionCount', 'updatedAt'])
+          )
+          || (
+            isAdmin()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'moderationReason', 'updatedAt'])
+          )
+        ))
+        );
+      allow delete: if isVerified() && isValidId(postId) && (resource.data.authorId == request.auth.uid || isAdmin());
+    }
+
+    // Threaded scientific comments & nested replies
+    match /community_comments/{commentId} {
+            allow get: if isSignedIn() && isValidId(commentId) && (resource.data.status == 'published' || resource.data.authorId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.status == 'published' || resource.data.authorId == request.auth.uid || isAdmin());
+      allow create, update: if isVerified()
+        && isValidId(commentId)
+        && (request.resource.data.keys().hasAll(['postId', 'authorId', 'authorName', 'body', 'status', 'createdAt', 'updatedAt'])
+          && request.resource.data.keys().hasOnly([
+            'postId', 'parentCommentId', 'authorId', 'authorName', 'authorAvatar',
+            'body', 'epigraphicExcerpt', 'linkedPassportSnapshot', 'status',
+            'moderationReason', 'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.postId is string
+          && isValidId(request.resource.data.postId)
+          && isOptionalString(request.resource.data, 'parentCommentId', 128)
+          && request.resource.data.authorId is string
+          && isValidId(request.resource.data.authorId)
+          && request.resource.data.authorName is string
+          && request.resource.data.authorName.size() >= 1
+          && request.resource.data.authorName.size() <= 100
+          && isOptionalString(request.resource.data, 'authorAvatar', 1000)
+          && request.resource.data.body is string
+          && request.resource.data.body.size() >= 1
+          && request.resource.data.body.size() <= 4000
+          && isOptionalString(request.resource.data, 'epigraphicExcerpt', 2000)
+          && (!('linkedPassportSnapshot' in request.resource.data) || request.resource.data.linkedPassportSnapshot == null || request.resource.data.linkedPassportSnapshot is map)
+          && request.resource.data.status in ['published', 'hidden', 'removed']
+          && isOptionalString(request.resource.data, 'moderationReason', 500)
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp)
+        && (
+          (resource == null
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.status == 'published'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time)
+          || (resource != null
+        && request.resource.data.authorId == resource.data.authorId
+        && request.resource.data.postId == resource.data.postId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            resource.data.authorId == request.auth.uid
+            && resource.data.status == 'published'
+            && request.resource.data.status == 'published'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['body', 'epigraphicExcerpt', 'linkedPassportSnapshot', 'updatedAt'])
+          )
+          || (
+            isAdmin()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'moderationReason', 'updatedAt'])
+          )
+        ))
+        );
+      allow delete: if isVerified() && isValidId(commentId) && (resource.data.authorId == request.auth.uid || isAdmin());
+    }
+
+    // Methodology reactions & saves
+    match /community_reactions/{reactionId} {
+      allow get: if isSignedIn() && isValidId(reactionId);
+      allow list: if isSignedIn();
+      allow create: if isVerified()
+        && isValidId(reactionId)
+        && request.resource.data.keys().hasAll(['postId', 'userId', 'type', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['postId', 'userId', 'type', 'createdAt'])
+        && request.resource.data.userId == request.auth.uid
+        && isValidId(request.resource.data.postId)
+        && request.resource.data.type in ['helpful', 'insightful', 'needs_source', 'methodological']
+        && request.resource.data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(reactionId) && resource.data.userId == request.auth.uid;
+    }
+
+    match /community_saves/{saveId} {
+      allow get: if isSignedIn() && isValidId(saveId) && resource.data.userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(saveId)
+        && request.resource.data.keys().hasAll(['postId', 'userId', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['postId', 'userId', 'createdAt'])
+        && request.resource.data.userId == request.auth.uid
+        && isValidId(request.resource.data.postId)
+        && request.resource.data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(saveId) && resource.data.userId == request.auth.uid;
+    }
+
+    // Research groups & memberships
+    match /community_groups/{groupId} {
+            allow get: if isSignedIn() && isValidId(groupId) && (
+        resource.data.visibility in ['public', 'approval']
+        || request.auth.uid in resource.data.memberIds
+        || resource.data.creatorId == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.visibility in ['public', 'approval']
+        || request.auth.uid in resource.data.memberIds
+        || resource.data.creatorId == request.auth.uid
+        || isAdmin()
+      );
+      allow create, update: if isVerified()
+        && isValidId(groupId)
+        && (request.resource.data.keys().hasAll([
+            'creatorId', 'creatorName', 'name', 'description', 'topicCategory',
+            'visibility', 'status', 'memberIds', 'moderatorIds', 'memberCount',
+            'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'creatorId', 'creatorName', 'name', 'description', 'topicCategory',
+            'visibility', 'status', 'memberIds', 'moderatorIds', 'memberCount',
+            'sharedReferences', 'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.creatorId is string
+          && isValidId(request.resource.data.creatorId)
+          && request.resource.data.creatorName is string
+          && request.resource.data.creatorName.size() >= 1
+          && request.resource.data.creatorName.size() <= 100
+          && request.resource.data.name is string
+          && request.resource.data.name.size() >= 2
+          && request.resource.data.name.size() <= 140
+          && request.resource.data.description is string
+          && request.resource.data.description.size() >= 2
+          && request.resource.data.description.size() <= 2000
+          && request.resource.data.topicCategory is string
+          && request.resource.data.topicCategory.size() >= 1
+          && request.resource.data.topicCategory.size() <= 80
+          && request.resource.data.visibility in ['public', 'private', 'approval']
+          && request.resource.data.status in ['active', 'archived']
+          && request.resource.data.memberIds is list
+          && request.resource.data.memberIds.size() >= 1
+          && request.resource.data.memberIds.size() <= 200
+          && request.resource.data.moderatorIds is list
+          && request.resource.data.moderatorIds.size() >= 1
+          && request.resource.data.moderatorIds.size() <= 50
+          && request.resource.data.memberCount is int
+          && request.resource.data.memberCount >= 1
+          && request.resource.data.memberCount <= 5000
+          && (!('sharedReferences' in request.resource.data) || request.resource.data.sharedReferences == null || (request.resource.data.sharedReferences is list && request.resource.data.sharedReferences.size() <= 30))
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp)
+        && (
+          (resource == null
+        && request.resource.data.creatorId == request.auth.uid
+        && request.auth.uid in request.resource.data.memberIds
+        && request.auth.uid in request.resource.data.moderatorIds
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time)
+          || (resource != null
+        && request.resource.data.creatorId == resource.data.creatorId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            (request.auth.uid in resource.data.moderatorIds || resource.data.creatorId == request.auth.uid || isAdmin())
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'name', 'description', 'topicCategory', 'visibility', 'status',
+              'memberIds', 'moderatorIds', 'memberCount', 'sharedReferences', 'updatedAt'
+            ])
+          )
+          || (
+            resource.data.visibility == 'public'
+            && resource.data.status == 'active'
+            && !(request.auth.uid in resource.data.memberIds)
+            && request.auth.uid in request.resource.data.memberIds
+            && request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1
+            && request.resource.data.memberCount == resource.data.memberCount + 1
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds', 'memberCount', 'updatedAt'])
+          )
+        ))
+        );
+      allow delete: if isVerified() && isValidId(groupId) && (resource.data.creatorId == request.auth.uid || isAdmin());
+    }
+
+    match /community_group_members/{membershipId} {
+            allow get: if isSignedIn() && isValidId(membershipId) && (
+        resource.data.userId == request.auth.uid
+        || isAdmin()
+        || (
+          exists(/databases/$(database)/documents/community_groups/$(resource.data.groupId))
+          && (
+            get(/databases/$(database)/documents/community_groups/$(resource.data.groupId)).data.creatorId == request.auth.uid
+            || request.auth.uid in get(/databases/$(database)/documents/community_groups/$(resource.data.groupId)).data.moderatorIds
+          )
+        )
+      );
+      allow list: if isSignedIn();
+      allow create, update: if isVerified()
+        && isValidId(membershipId)
+        && (request.resource.data.keys().hasAll(['groupId', 'userId', 'userName', 'role', 'status', 'createdAt', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['groupId', 'userId', 'userName', 'role', 'status', 'invitedBy', 'requestMessage', 'createdAt', 'updatedAt'])
+          && request.resource.data.groupId is string
+          && isValidId(request.resource.data.groupId)
+          && request.resource.data.userId is string
+          && isValidId(request.resource.data.userId)
+          && request.resource.data.userName is string
+          && request.resource.data.userName.size() >= 1
+          && request.resource.data.userName.size() <= 100
+          && request.resource.data.role in ['owner', 'moderator', 'member']
+          && request.resource.data.status in ['active', 'pending', 'invited', 'rejected', 'removed']
+          && isOptionalString(request.resource.data, 'invitedBy', 128)
+          && isOptionalString(request.resource.data, 'requestMessage', 400)
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp)
+        && (
+          (resource == null
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && (
+          (request.resource.data.userId == request.auth.uid && request.resource.data.role == 'member' && request.resource.data.status in ['active', 'pending'])
+          || (
+            exists(/databases/$(database)/documents/community_groups/$(request.resource.data.groupId))
+            && (
+              get(/databases/$(database)/documents/community_groups/$(request.resource.data.groupId)).data.creatorId == request.auth.uid
+              || request.auth.uid in get(/databases/$(database)/documents/community_groups/$(request.resource.data.groupId)).data.moderatorIds
+            )
+          )
+        ))
+          || (resource != null
+        && request.resource.data.groupId == resource.data.groupId
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            exists(/databases/$(database)/documents/community_groups/$(resource.data.groupId))
+            && (
+              get(/databases/$(database)/documents/community_groups/$(resource.data.groupId)).data.creatorId == request.auth.uid
+              || request.auth.uid in get(/databases/$(database)/documents/community_groups/$(resource.data.groupId)).data.moderatorIds
+              || isAdmin()
+            )
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'status', 'updatedAt'])
+          )
+          || (
+            resource.data.userId == request.auth.uid
+            && resource.data.status == 'invited'
+            && request.resource.data.status in ['active', 'rejected']
+            && request.resource.data.role == resource.data.role
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        ))
+        );
+      allow delete: if isVerified() && isValidId(membershipId) && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    // Collaborative Peer Review system (author always retains reading control & revision history)
+    match /peer_review_requests/{reviewId} {
+            allow get: if isSignedIn() && isValidId(reviewId);
+      allow list: if isSignedIn();
+      allow create, update: if isVerified()
+        && isValidId(reviewId)
+        && (request.resource.data.keys().hasAll(['authorId', 'authorName', 'title', 'sourceText', 'proposedReading', 'status', 'createdAt', 'updatedAt'])
+          && request.resource.data.keys().hasOnly([
+            'authorId', 'authorName', 'title', 'linkedScanId', 'linkedPostId',
+            'sourceText', 'proposedReading', 'proposedTranslation', 'historicalContext',
+            'sources', 'notes', 'status', 'acceptedRevisionHistory', 'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.authorId is string
+          && isValidId(request.resource.data.authorId)
+          && request.resource.data.authorName is string
+          && request.resource.data.authorName.size() >= 1
+          && request.resource.data.authorName.size() <= 100
+          && request.resource.data.title is string
+          && request.resource.data.title.size() >= 2
+          && request.resource.data.title.size() <= 200
+          && isOptionalString(request.resource.data, 'linkedScanId', 128)
+          && isOptionalString(request.resource.data, 'linkedPostId', 128)
+          && request.resource.data.sourceText is string
+          && request.resource.data.sourceText.size() >= 1
+          && request.resource.data.sourceText.size() <= 4000
+          && request.resource.data.proposedReading is string
+          && request.resource.data.proposedReading.size() >= 1
+          && request.resource.data.proposedReading.size() <= 4000
+          && isOptionalString(request.resource.data, 'proposedTranslation', 4000)
+          && isOptionalString(request.resource.data, 'historicalContext', 4000)
+          && (!('sources' in request.resource.data) || request.resource.data.sources == null || (request.resource.data.sources is list && request.resource.data.sources.size() <= 20))
+          && isOptionalString(request.resource.data, 'notes', 2000)
+          && request.resource.data.status in ['open', 'in_review', 'revisions_suggested', 'closed']
+          && (!('acceptedRevisionHistory' in request.resource.data) || request.resource.data.acceptedRevisionHistory == null || (request.resource.data.acceptedRevisionHistory is list && request.resource.data.acceptedRevisionHistory.size() <= 30))
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp)
+        && (
+          (resource == null
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time)
+          || (resource != null
+        && request.resource.data.authorId == resource.data.authorId
+        && request.resource.data.sourceText == resource.data.sourceText
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            resource.data.authorId == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'proposedReading', 'proposedTranslation', 'historicalContext',
+              'sources', 'notes', 'status', 'acceptedRevisionHistory', 'updatedAt'
+            ])
+          )
+          || (
+            resource.data.authorId != request.auth.uid
+            && request.resource.data.proposedReading == resource.data.proposedReading
+            && request.resource.data.proposedTranslation == resource.data.proposedTranslation
+            && request.resource.data.acceptedRevisionHistory == resource.data.acceptedRevisionHistory
+            && request.resource.data.status in ['in_review', 'revisions_suggested']
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        ))
+        );
+      allow delete: if isVerified() && isValidId(reviewId) && (resource.data.authorId == request.auth.uid || isAdmin());
+    }
+
+    match /peer_review_comments/{commentId} {
+            allow get: if isSignedIn() && isValidId(commentId);
+      allow list: if isSignedIn();
+      allow create, update: if isVerified()
+        && isValidId(commentId)
+        && (request.resource.data.keys().hasAll(['reviewId', 'reviewerId', 'reviewerName', 'methodologicalNotes', 'verdict', 'status', 'createdAt', 'updatedAt'])
+          && request.resource.data.keys().hasOnly([
+            'reviewId', 'reviewerId', 'reviewerName', 'suggestedReading',
+            'suggestedTranslation', 'methodologicalNotes', 'verdict', 'status',
+            'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.reviewId is string
+          && isValidId(request.resource.data.reviewId)
+          && request.resource.data.reviewerId is string
+          && isValidId(request.resource.data.reviewerId)
+          && request.resource.data.reviewerName is string
+          && request.resource.data.reviewerName.size() >= 1
+          && request.resource.data.reviewerName.size() <= 100
+          && isOptionalString(request.resource.data, 'suggestedReading', 4000)
+          && isOptionalString(request.resource.data, 'suggestedTranslation', 4000)
+          && request.resource.data.methodologicalNotes is string
+          && request.resource.data.methodologicalNotes.size() >= 2
+          && request.resource.data.methodologicalNotes.size() <= 4000
+          && request.resource.data.verdict in ['comment', 'suggest_revision', 'endorse_sources', 'needs_more_evidence']
+          && request.resource.data.status in ['open', 'accepted_by_author', 'declined_by_author']
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp)
+        && (
+          (resource == null
+        && request.resource.data.reviewerId == request.auth.uid
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time)
+          || (resource != null
+        && request.resource.data.reviewId == resource.data.reviewId
+        && request.resource.data.reviewerId == resource.data.reviewerId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            exists(/databases/$(database)/documents/peer_review_requests/$(resource.data.reviewId))
+            && get(/databases/$(database)/documents/peer_review_requests/$(resource.data.reviewId)).data.authorId == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+          || (
+            resource.data.reviewerId == request.auth.uid
+            && resource.data.status == 'open'
+            && request.resource.data.status == 'open'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['suggestedReading', 'suggestedTranslation', 'methodologicalNotes', 'verdict', 'updatedAt'])
+          )
+        ))
+        );
+      allow delete: if isVerified() && isValidId(commentId) && (resource.data.reviewerId == request.auth.uid || isAdmin());
+    }
+
+    // Recipient-isolated in-app notifications
+    match /user_notifications/{notificationId} {
+            allow get: if isSignedIn() && isValidId(notificationId) && resource.data.recipientId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.recipientId == request.auth.uid;
+      allow create, update: if isSignedIn()
+        && isValidId(notificationId)
+        && (request.resource.data.keys().hasAll(['recipientId', 'actorId', 'type', 'title', 'body', 'read', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['recipientId', 'actorId', 'actorName', 'type', 'title', 'body', 'targetPath', 'dedupKey', 'read', 'createdAt'])
+          && request.resource.data.recipientId is string
+          && isValidId(request.resource.data.recipientId)
+          && request.resource.data.actorId is string
+          && isValidId(request.resource.data.actorId)
+          && isOptionalString(request.resource.data, 'actorName', 100)
+          && request.resource.data.type in ['comment', 'reply', 'group_invite', 'group_approved', 'peer_review_request', 'peer_review_comment', 'mention', 'reaction', 'moderation']
+          && request.resource.data.title is string
+          && request.resource.data.title.size() >= 1
+          && request.resource.data.title.size() <= 180
+          && request.resource.data.body is string
+          && request.resource.data.body.size() >= 1
+          && request.resource.data.body.size() <= 500
+          && isOptionalString(request.resource.data, 'targetPath', 240)
+          && isOptionalString(request.resource.data, 'dedupKey', 160)
+          && request.resource.data.read is bool
+          && request.resource.data.createdAt is timestamp)
+        && (
+          (resource == null && isVerified()
+        && request.resource.data.actorId == request.auth.uid
+        && request.resource.data.read == false
+        && request.resource.data.createdAt == request.time)
+          || (resource != null
+        && resource.data.recipientId == request.auth.uid
+        && request.resource.data.recipientId == resource.data.recipientId
+        && request.resource.data.actorId == resource.data.actorId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']))
+        );
+      allow delete: if isSignedIn() && isValidId(notificationId) && resource.data.recipientId == request.auth.uid;
+    }
+
+    // Content & safety reports + immutable admin moderation log
+    match /community_reports/{reportId} {
+            allow get: if isSignedIn() && isValidId(reportId) && (resource.data.reporterId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.reporterId == request.auth.uid || isAdmin());
+      allow create, update: if isVerified()
+        && isValidId(reportId)
+        && (request.resource.data.keys().hasAll(['reporterId', 'targetType', 'targetId', 'reason', 'status', 'createdAt', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['reporterId', 'targetType', 'targetId', 'targetOwnerId', 'reason', 'details', 'status', 'resolvedBy', 'resolutionNote', 'createdAt', 'updatedAt'])
+          && request.resource.data.reporterId is string
+          && isValidId(request.resource.data.reporterId)
+          && request.resource.data.targetType in ['post', 'comment', 'user', 'group']
+          && request.resource.data.targetId is string
+          && isValidId(request.resource.data.targetId)
+          && isOptionalString(request.resource.data, 'targetOwnerId', 128)
+          && request.resource.data.reason in ['spam', 'misinformation', 'copyright', 'suspicious_link', 'harassment', 'other']
+          && isOptionalString(request.resource.data, 'details', 1500)
+          && request.resource.data.status in ['open', 'resolved_action', 'dismissed']
+          && isOptionalString(request.resource.data, 'resolvedBy', 128)
+          && isOptionalString(request.resource.data, 'resolutionNote', 500)
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp)
+        && (
+          (resource == null
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time)
+          || (resource != null && isAdmin()
+        && request.resource.data.reporterId == resource.data.reporterId
+        && request.resource.data.targetType == resource.data.targetType
+        && request.resource.data.targetId == resource.data.targetId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.resolvedBy == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'resolvedBy', 'resolutionNote', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /community_moderation_logs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && request.resource.data.keys().hasAll(['actorId', 'action', 'targetType', 'targetId', 'reason', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['actorId', 'actorEmail', 'action', 'targetType', 'targetId', 'reason', 'reportId', 'createdAt'])
+        && request.resource.data.actorId is string
+        && isValidId(request.resource.data.actorId)
+        && isOptionalString(request.resource.data, 'actorEmail', 254)
+        && request.resource.data.action in ['hide_post', 'remove_post', 'hide_comment', 'warn_user', 'suspend_user', 'restore', 'verify_researcher', 'unverify_researcher', 'dismiss_report']
+        && request.resource.data.targetType is string
+        && request.resource.data.targetType.size() >= 1
+        && request.resource.data.targetType.size() <= 40
+        && request.resource.data.targetId is string
+        && isValidId(request.resource.data.targetId)
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 2
+        && request.resource.data.reason.size() <= 600
+        && isOptionalString(request.resource.data, 'reportId', 128)
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.actorId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Optional admin registry documents
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list, create, update, delete: if false;
+    }
+
+    // Immutable Admin Launch Readiness Audit Snapshots
+    match /launch_audit_snapshots/{snapshotId} {
+      allow get: if isAdmin() && isValidId(snapshotId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(snapshotId)
+        && request.resource.data.keys().hasAll(['actorId', 'decision', 'summaryNote', 'checks', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['actorId', 'actorEmail', 'decision', 'summaryNote', 'checks', 'createdAt'])
+        && request.resource.data.actorId is string
+        && isValidId(request.resource.data.actorId)
+        && isOptionalString(request.resource.data, 'actorEmail', 254)
+        && request.resource.data.decision in ['ready', 'ready_with_limitations', 'not_ready']
+        && request.resource.data.summaryNote is string
+        && request.resource.data.summaryNote.size() >= 4
+        && request.resource.data.summaryNote.size() <= 1500
+        && request.resource.data.checks is list
+        && request.resource.data.checks.size() >= 1
+        && request.resource.data.checks.size() <= 40
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.actorId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Editable catalog plans (publicly readable when active; admin-only mutation)
+    match /subscription_plans/{planId} {
+            allow get: if isValidId(planId) && (resource.data.isActive == true || isAdmin());
+      allow list: if resource.data.isActive == true || isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(planId)
+        && (request.resource.data.keys().hasAll([
+            'id', 'slug', 'nameAr', 'nameFr', 'nameEn',
+            'monthlyPriceDzd', 'annualPriceDzd', 'monthlyQuota', 'annualMonthlyQuota',
+            'isActive', 'displayOrder', 'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'id', 'slug', 'nameAr', 'nameFr', 'nameEn',
+            'descriptionAr', 'descriptionFr', 'descriptionEn',
+            'monthlyPriceDzd', 'annualPriceDzd', 'monthlyQuota', 'annualMonthlyQuota',
+            'featuresAr', 'featuresFr', 'featuresEn', 'advancedPolicy',
+            'isActive', 'displayOrder', 'pricingConfiguredByAdmin', 'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.id is string
+          && isValidId(request.resource.data.id)
+          && request.resource.data.slug is string
+          && request.resource.data.slug.size() >= 2
+          && request.resource.data.slug.size() <= 64
+          && request.resource.data.nameAr is string
+          && request.resource.data.nameAr.size() >= 2
+          && request.resource.data.nameAr.size() <= 160
+          && request.resource.data.nameFr is string
+          && request.resource.data.nameFr.size() >= 2
+          && request.resource.data.nameFr.size() <= 160
+          && request.resource.data.nameEn is string
+          && request.resource.data.nameEn.size() >= 2
+          && request.resource.data.nameEn.size() <= 160
+          && isOptionalString(request.resource.data, 'descriptionAr', 600)
+          && isOptionalString(request.resource.data, 'descriptionFr', 600)
+          && isOptionalString(request.resource.data, 'descriptionEn', 600)
+          && request.resource.data.monthlyPriceDzd is int
+          && request.resource.data.monthlyPriceDzd >= 0
+          && request.resource.data.annualPriceDzd is int
+          && request.resource.data.annualPriceDzd >= 0
+          && request.resource.data.monthlyQuota is int
+          && request.resource.data.monthlyQuota >= 1
+          && request.resource.data.annualMonthlyQuota is int
+          && request.resource.data.annualMonthlyQuota >= 1
+          && (!('featuresAr' in request.resource.data) || request.resource.data.featuresAr == null || (request.resource.data.featuresAr is list && request.resource.data.featuresAr.size() <= 20))
+          && (!('featuresFr' in request.resource.data) || request.resource.data.featuresFr == null || (request.resource.data.featuresFr is list && request.resource.data.featuresFr.size() <= 20))
+          && (!('featuresEn' in request.resource.data) || request.resource.data.featuresEn == null || (request.resource.data.featuresEn is list && request.resource.data.featuresEn.size() <= 20))
+          && (!('advancedPolicy' in request.resource.data) || request.resource.data.advancedPolicy == null || request.resource.data.advancedPolicy is map)
+          && request.resource.data.isActive is bool
+          && request.resource.data.displayOrder is int
+          && request.resource.data.displayOrder >= 0
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp)
+        && (
+          (resource == null
+        && request.resource.data.id == planId
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time)
+          || (resource != null
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time)
+        );
+      allow delete: if isAdmin() && isValidId(planId);
+    }
+
+    // Editable credit packs (publicly readable when active; admin-only mutation)
+    match /credit_packages/{packageId} {
+            allow get: if isValidId(packageId) && (resource.data.isActive == true || isAdmin());
+      allow list: if resource.data.isActive == true || isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(packageId)
+        && (request.resource.data.keys().hasAll([
+            'id', 'slug', 'nameAr', 'nameFr', 'nameEn',
+            'creditsAmount', 'priceDzd', 'isActive', 'displayOrder', 'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'id', 'slug', 'nameAr', 'nameFr', 'nameEn',
+            'descriptionAr', 'descriptionFr', 'descriptionEn',
+            'creditsAmount', 'priceDzd', 'expiresAfterDays',
+            'isActive', 'displayOrder', 'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.id is string
+          && isValidId(request.resource.data.id)
+          && request.resource.data.slug is string
+          && request.resource.data.slug.size() >= 2
+          && request.resource.data.slug.size() <= 64
+          && request.resource.data.nameAr is string
+          && request.resource.data.nameAr.size() >= 2
+          && request.resource.data.nameAr.size() <= 160
+          && request.resource.data.nameFr is string
+          && request.resource.data.nameFr.size() >= 2
+          && request.resource.data.nameFr.size() <= 160
+          && request.resource.data.nameEn is string
+          && request.resource.data.nameEn.size() >= 2
+          && request.resource.data.nameEn.size() <= 160
+          && isOptionalString(request.resource.data, 'descriptionAr', 600)
+          && isOptionalString(request.resource.data, 'descriptionFr', 600)
+          && isOptionalString(request.resource.data, 'descriptionEn', 600)
+          && request.resource.data.creditsAmount is int
+          && request.resource.data.creditsAmount >= 1
+          && request.resource.data.priceDzd is int
+          && request.resource.data.priceDzd >= 1
+          && (!('expiresAfterDays' in request.resource.data) || request.resource.data.expiresAfterDays == null || (request.resource.data.expiresAfterDays is int && request.resource.data.expiresAfterDays >= 1))
+          && request.resource.data.isActive is bool
+          && request.resource.data.displayOrder is int
+          && request.resource.data.displayOrder >= 0
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp)
+        && (
+          (resource == null
+        && request.resource.data.id == packageId
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time)
+          || (resource != null
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time)
+        );
+      allow delete: if isAdmin() && isValidId(packageId);
+    }
+
+    // Server-authoritative Phase 10 collections: clients cannot self-activate, tamper with trials, or forge orders/credits
+    match /free_trial_usage/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /user_subscriptions/{subscriptionId} {
+      allow get: if isSignedIn() && isValidId(subscriptionId) && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create, update, delete: if false;
+    }
+
+    match /subscription_periods/{periodId} {
+      allow get: if isSignedIn() && isValidId(periodId) && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create, update, delete: if false;
+    }
+
+    match /credit_wallets/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /credit_transactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create, update, delete: if false;
+    }
+
+    match /payment_orders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create, update, delete: if false;
+    }
+
+    match /payment_events/{eventId} {
+      allow get: if isAdmin() && isValidId(eventId);
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /subscription_audit_logs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // AI Heritage Restoration Lab Owner-Isolated Projects & Subcollections
+    match /restoration_projects/{projectId} {
+            function ownsRestorationProject(pid) {
+        return isSignedIn()
+          && isValidId(pid)
+          && exists(/databases/$(database)/documents/restoration_projects/$(pid))
+          && get(/databases/$(database)/documents/restoration_projects/$(pid)).data.userId == request.auth.uid;
+      }
+
+      allow get: if isSignedIn() && isValidId(projectId) && resource.data.userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create, update: if isVerified()
+        && isValidId(projectId)
+        && (request.resource.data.keys().hasAll([
+            'userId', 'title', 'artifactType', 'status',
+            'damagePercent', 'imageCount', 'has3DModel', 'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'userId', 'title', 'artifactType', 'site', 'era', 'material', 'notes',
+            'status', 'primaryThumbUrl', 'enhancedThumbUrl', 'reconstructedThumbUrl',
+            'damagePercent', 'imageCount', 'has3DModel', 'latestAnalysisSummary',
+            'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.userId is string
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.title is string
+          && request.resource.data.title.size() >= 1
+          && request.resource.data.title.size() <= 200
+          && request.resource.data.artifactType is string
+          && request.resource.data.artifactType.size() >= 1
+          && request.resource.data.artifactType.size() <= 80
+          && isOptionalString(request.resource.data, 'site', 160)
+          && isOptionalString(request.resource.data, 'era', 160)
+          && isOptionalString(request.resource.data, 'material', 120)
+          && isOptionalString(request.resource.data, 'notes', 8000)
+          && request.resource.data.status in ['draft', 'analyzed', 'restored_2d', 'modeled_3d', 'archived']
+          && isOptionalString(request.resource.data, 'primaryThumbUrl', 280000)
+          && isOptionalString(request.resource.data, 'enhancedThumbUrl', 280000)
+          && isOptionalString(request.resource.data, 'reconstructedThumbUrl', 280000)
+          && request.resource.data.damagePercent is number
+          && request.resource.data.damagePercent >= 0
+          && request.resource.data.damagePercent <= 100
+          && request.resource.data.imageCount is int
+          && request.resource.data.imageCount >= 0
+          && request.resource.data.imageCount <= 20
+          && request.resource.data.has3DModel is bool
+          && (!('latestAnalysisSummary' in request.resource.data) || request.resource.data.latestAnalysisSummary == null || request.resource.data.latestAnalysisSummary is map)
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp)
+        && (
+          (resource == null
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time)
+          || (resource != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title', 'artifactType', 'site', 'era', 'material', 'notes',
+          'status', 'enhancedThumbUrl', 'reconstructedThumbUrl',
+          'damagePercent', 'imageCount', 'has3DModel', 'latestAnalysisSummary',
+          'updatedAt'
+        ]))
+        );
+      allow delete: if isVerified() && isValidId(projectId) && resource.data.userId == request.auth.uid;
+
+      match /images/{imageId} {
+        allow get: if isValidId(imageId) && ownsRestorationProject(projectId);
+        allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(imageId)
+          && ownsRestorationProject(projectId)
+          && request.resource.data.keys().hasAll(['userId', 'sourceKind', 'angleLabel', 'mimeType', 'orderIndex', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['userId', 'sourceKind', 'angleLabel', 'mimeType', 'width', 'height', 'thumbnailUrl', 'orderIndex', 'createdAt'])
+          && request.resource.data.userId is string
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.sourceKind in ['camera', 'upload', 'sample']
+          && request.resource.data.angleLabel is string
+          && request.resource.data.angleLabel.size() >= 1
+          && request.resource.data.angleLabel.size() <= 80
+          && request.resource.data.mimeType is string
+          && request.resource.data.mimeType.size() >= 3
+          && request.resource.data.mimeType.size() <= 64
+          && (!('width' in request.resource.data) || request.resource.data.width == null || (request.resource.data.width is int && request.resource.data.width > 0 && request.resource.data.width <= 20000))
+          && (!('height' in request.resource.data) || request.resource.data.height == null || (request.resource.data.height is int && request.resource.data.height > 0 && request.resource.data.height <= 20000))
+          && isOptionalString(request.resource.data, 'thumbnailUrl', 280000)
+          && request.resource.data.orderIndex is int
+          && request.resource.data.orderIndex >= 0
+          && request.resource.data.orderIndex <= 20
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(imageId) && ownsRestorationProject(projectId);
+      }
+
+      match /analyses/{analysisId} {
+                allow get: if isValidId(analysisId) && ownsRestorationProject(projectId);
+        allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+        allow create, update: if isVerified()
+          && isValidId(analysisId)
+          && (request.resource.data.keys().hasAll(['userId', 'model', 'quality', 'recognition', 'damageRegions', 'createdAt'])
+            && request.resource.data.keys().hasOnly([
+              'userId', 'model', 'quality', 'recognition', 'damageRegions',
+              'confirmedObservations', 'hypothesesAndUncertainties', 'limitations',
+              'restorationGuidance2D', 'reconstruction3DEligibility', 'createdAt'
+            ])
+            && request.resource.data.userId is string
+            && request.resource.data.userId == request.auth.uid
+            && request.resource.data.model is string
+            && request.resource.data.model.size() >= 1
+            && request.resource.data.model.size() <= 80
+            && request.resource.data.quality is map
+            && request.resource.data.recognition is map
+            && request.resource.data.damageRegions is list
+            && request.resource.data.damageRegions.size() <= 25
+            && (!('confirmedObservations' in request.resource.data) || request.resource.data.confirmedObservations == null || (request.resource.data.confirmedObservations is list && request.resource.data.confirmedObservations.size() <= 20))
+            && (!('hypothesesAndUncertainties' in request.resource.data) || request.resource.data.hypothesesAndUncertainties == null || (request.resource.data.hypothesesAndUncertainties is list && request.resource.data.hypothesesAndUncertainties.size() <= 20))
+            && isOptionalString(request.resource.data, 'limitations', 1500)
+            && (!('restorationGuidance2D' in request.resource.data) || request.resource.data.restorationGuidance2D == null || request.resource.data.restorationGuidance2D is map)
+            && (!('reconstruction3DEligibility' in request.resource.data) || request.resource.data.reconstruction3DEligibility == null || request.resource.data.reconstruction3DEligibility is map)
+            && request.resource.data.createdAt is timestamp)
+          && (
+            (resource == null
+          && ownsRestorationProject(projectId)
+          && request.resource.data.createdAt == request.time)
+            || (resource != null
+          && ownsRestorationProject(projectId)
+          && resource.data.userId == request.auth.uid
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['damageRegions', 'recognition', 'limitations']))
+          );
+        allow delete: if isVerified() && isValidId(analysisId) && ownsRestorationProject(projectId);
+      }
+
+      match /reconstructions/{resultId} {
+        allow get: if isValidId(resultId) && ownsRestorationProject(projectId);
+        allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(resultId)
+          && ownsRestorationProject(projectId)
+          && request.resource.data.keys().hasAll(['userId', 'layerType', 'profileUsed', 'disclaimer', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['userId', 'layerType', 'profileUsed', 'previewThumbUrl', 'disclaimer', 'createdAt'])
+          && request.resource.data.userId is string
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.layerType in ['enhanced', 'reference_supported', 'ai_hypothetical']
+          && request.resource.data.profileUsed is string
+          && request.resource.data.profileUsed.size() >= 1
+          && request.resource.data.profileUsed.size() <= 80
+          && isOptionalString(request.resource.data, 'previewThumbUrl', 280000)
+          && request.resource.data.disclaimer is string
+          && request.resource.data.disclaimer.size() >= 1
+          && request.resource.data.disclaimer.size() <= 500
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(resultId) && ownsRestorationProject(projectId);
+      }
+
+      match /references/{refId} {
+        allow get: if isValidId(refId) && ownsRestorationProject(projectId);
+        allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(refId)
+          && ownsRestorationProject(projectId)
+          && request.resource.data.keys().hasAll(['userId', 'title', 'url', 'archiveSource', 'verificationStatus', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['userId', 'title', 'url', 'archiveSource', 'relevanceNote', 'verificationStatus', 'createdAt'])
+          && request.resource.data.userId is string
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.title is string
+          && request.resource.data.title.size() >= 1
+          && request.resource.data.title.size() <= 220
+          && request.resource.data.url is string
+          && request.resource.data.url.size() >= 8
+          && request.resource.data.url.size() <= 800
+          && request.resource.data.archiveSource is string
+          && request.resource.data.archiveSource.size() >= 1
+          && request.resource.data.archiveSource.size() <= 160
+          && isOptionalString(request.resource.data, 'relevanceNote', 600)
+          && request.resource.data.verificationStatus == 'verified_grounding_url'
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(refId) && ownsRestorationProject(projectId);
+      }
+
+      match /reports/{reportId} {
+        allow get: if isValidId(reportId) && ownsRestorationProject(projectId);
+        allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(reportId)
+          && ownsRestorationProject(projectId)
+          && request.resource.data.keys().hasAll(['userId', 'reportCode', 'language', 'includes3D', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['userId', 'reportCode', 'language', 'includes3D', 'createdAt'])
+          && request.resource.data.userId is string
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.reportCode is string
+          && request.resource.data.reportCode.size() >= 2
+          && request.resource.data.reportCode.size() <= 80
+          && request.resource.data.language in ['ar', 'fr', 'en']
+          && request.resource.data.includes3D is bool
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      match /history/{entryId} {
+        allow get: if isValidId(entryId) && ownsRestorationProject(projectId);
+        allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(entryId)
+          && ownsRestorationProject(projectId)
+          && request.resource.data.keys().hasAll(['userId', 'action', 'summary', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['userId', 'action', 'summary', 'createdAt'])
+          && request.resource.data.userId is string
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.action in [
+            'created', 'images_added', 'analyzed', 'metadata_corrected',
+            'damage_edited', 'restored_2d', 'modeled_3d', 'references_fetched', 'report_exported'
+          ]
+          && request.resource.data.summary is string
+          && request.resource.data.summary.size() >= 1
+          && request.resource.data.summary.size() <= 600
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+  }
+}

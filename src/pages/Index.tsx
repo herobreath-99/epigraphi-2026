@@ -1,40 +1,13 @@
-import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
 import { useLanguage } from "@/i18n/LanguageContext";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
-import heroBackground from "@/assets/hero-background.png";
+import { LUXURY_EASE } from "@/components/layout/PageTransition";
 
 const Index = () => {
   const navigate = useNavigate();
-  const { t } = useLanguage();
-  const [progress, setProgress] = useState(0);
-  const [statusText, setStatusText] = useState("ESTABLISHING SECURE CONNECTION...");
-
-  useEffect(() => {
-    // Always show splash on site open
-    localStorage.removeItem("epigraphi-splash-seen");
-
-    const steps = [
-      { at: 20, text: "CONNECTING TO HERITAGE DATABASE..." },
-      { at: 45, text: "LOADING ARCHAEOLOGICAL MAPS..." },
-      { at: 65, text: "INITIALIZING LANGUAGE MODEL..." },
-      { at: 85, text: "CALIBRATING AI ENGINE..." },
-      { at: 100, text: "SYSTEM READY" },
-    ];
-
-    const interval = setInterval(() => {
-      setProgress((p) => {
-        const next = Math.min(p + 1, 100);
-        const step = steps.find((s) => s.at === next);
-        if (step) setStatusText(step.text);
-        return next;
-      });
-    }, 40);
-
-    return () => clearInterval(interval);
-  }, [navigate]);
+  const { t, dir } = useLanguage();
 
   const handleStart = () => {
     localStorage.setItem("epigraphi-splash-seen", "true");
@@ -43,63 +16,67 @@ const Index = () => {
   };
 
   return (
-    <div className="relative flex min-h-screen w-full flex-col overflow-hidden bg-background">
-      {/* Hero background image */}
+    <div dir={dir} className="relative flex min-h-screen w-full flex-col overflow-hidden bg-[#0B0908]">
+      {/* High-Resolution 4K Responsive Timgad Twilight Backdrop */}
+      <picture className="pointer-events-none absolute inset-0" aria-hidden="true">
+        <source media="(min-width: 768px)" srcSet="/images/hero-timgad-4k.webp" type="image/webp" />
+        <img
+          src="/images/hero-timgad-mobile.webp"
+          alt=""
+          loading="eager"
+          decoding="async"
+          className="h-full w-full object-cover object-center scale-[1.01] opacity-75"
+        />
+      </picture>
+
       <div
-        className="absolute inset-0 bg-cover bg-center bg-no-repeat"
-        style={{ backgroundImage: `url(${heroBackground})` }}
+        className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0B0908]/78 via-[#1B120D]/62 to-[#0B0908]/96"
         aria-hidden="true"
       />
-      {/* Dark gradient overlay for legibility */}
-      <div className="absolute inset-0 bg-gradient-to-b from-background/70 via-background/55 to-background/90" aria-hidden="true" />
+      <div
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_70%_48%_at_50%_42%,rgba(213,166,68,0.12),transparent_72%)]"
+        aria-hidden="true"
+      />
 
-      {/* Warm ambient glow */}
-      <div className="absolute inset-0 pointer-events-none">
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[600px] h-[400px] rounded-full bg-primary/[0.04] blur-[120px]" />
-        <div className="absolute bottom-0 left-1/4 w-[300px] h-[300px] rounded-full bg-primary/[0.03] blur-[100px]" />
+      <div className="absolute inset-0 pointer-events-none overflow-hidden" aria-hidden="true">
+        <div className="absolute inset-0 archaeological-pattern opacity-50" />
+        <div className="scanning-line opacity-55" />
       </div>
 
-      {/* Corner brackets */}
-      <div className="absolute inset-6 sci-fi-frame sci-fi-frame-bottom pointer-events-none z-10" />
+      <div className="absolute inset-4 sm:inset-8 2xl:inset-12 sci-fi-frame sci-fi-frame-bottom pointer-events-none z-10 opacity-75 max-w-[1800px] mx-auto" />
 
-      {/* Top bar */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.3 }}
-        className="relative z-20 flex items-center justify-between px-8 pt-10"
+      <motion.header
+        initial={{ opacity: 0, y: -8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3, ease: LUXURY_EASE }}
+        className="relative z-30 flex items-center justify-between px-6 sm:px-12 pt-7 sm:pt-10 max-w-[1800px] w-full mx-auto"
       >
-        <div>
-          <p className="font-mono text-[10px] font-bold text-primary tracking-widest">ARCHIVE ACCESS</p>
-          <div className="flex items-center gap-2 mt-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
-            <span className="font-mono text-[9px] text-muted-foreground tracking-wider">SECURE • 256-BIT</span>
-          </div>
-        </div>
+        <span className="font-mono text-[10px] sm:text-xs font-semibold text-[#F3DDAA]/90 tracking-[0.22em] uppercase truncate">
+          EPIGRAPHI DZ · ARCHAEOLOGICAL LAB
+        </span>
         <LanguageSwitcher />
-      </motion.div>
+      </motion.header>
 
-      {/* Central content */}
-      <div className="relative z-20 flex flex-1 flex-col items-center justify-center px-8">
-        {/* Logo */}
+      <main className="relative z-20 flex flex-1 flex-col items-center justify-center px-6 py-8 text-center max-w-4xl mx-auto">
         <motion.div
-          initial={{ opacity: 0, scale: 0.8, y: -8 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          transition={{ duration: 0.7, delay: 0.4, ease: [0.16, 1, 0.3, 1] }}
-          className="mb-10"
+          initial={{ opacity: 0, scale: 0.92 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.45, ease: LUXURY_EASE }}
+          className="relative mb-8"
         >
           <div
-            className="relative w-24 h-24 sm:w-28 sm:h-28 md:w-32 md:h-32 rounded-2xl overflow-hidden shadow-lg"
-            style={{
-              boxShadow: '0 8px 40px hsl(43 88% 63% / 0.18)',
-              aspectRatio: '1 / 1',
-            }}
+            aria-hidden="true"
+            className="absolute -inset-4 rounded-3xl bg-[#FFD36B]/15 blur-2xl pointer-events-none"
+          />
+          <div
+            className="relative w-28 h-28 sm:w-32 sm:h-32 2xl:w-36 2xl:h-36 rounded-2xl overflow-hidden border border-[#FFD36B]/55 bg-[#1B120D]/92 shadow-[0_24px_60px_rgba(0,0,0,0.78),0_0_38px_rgba(213,166,68,0.28),inset_0_1px_0_rgba(255,248,233,0.22)]"
+            style={{ aspectRatio: "1 / 1" }}
           >
             <picture>
               <source
                 type="image/webp"
                 srcSet="/images/logo-256.webp 1x, /images/logo-384.webp 2x, /images/logo-512.webp 3x"
-                sizes="(max-width: 640px) 96px, (max-width: 768px) 112px, 128px"
+                sizes="(max-width: 640px) 112px, (max-width: 1536px) 128px, 144px"
               />
               <img
                 src="/images/logo-256.webp"
@@ -110,81 +87,60 @@ const Index = () => {
                 {...({ fetchpriority: "high" } as Record<string, string>)}
                 decoding="async"
                 className="w-full h-full object-contain"
-                style={{ aspectRatio: '1 / 1' }}
+                style={{ aspectRatio: "1 / 1" }}
               />
             </picture>
           </div>
         </motion.div>
 
-        {/* Title */}
-        <motion.h1
-          initial={{ opacity: 0, y: 20 }}
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.7 }}
-          className="font-display text-5xl md:text-6xl font-bold tracking-[0.12em] text-foreground mb-2"
+          transition={{ duration: 0.45, delay: 0.1, ease: LUXURY_EASE }}
+          className="space-y-4 max-w-3xl"
         >
-          EPIGRAPHI
-        </motion.h1>
-        <motion.p
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.9 }}
-          className="font-display text-xl text-primary tracking-[0.3em] font-semibold mb-4"
-        >
-          DZ
-        </motion.p>
-        <motion.p
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 1 }}
-          className="text-muted-foreground text-sm tracking-wider font-arabic"
-        >
-          {t("landing", "heroAr")}
-        </motion.p>
-      </div>
+          <h1 className="font-display text-4xl sm:text-6xl 2xl:text-7xl font-bold tracking-[0.14em] text-[#FFF8E9] drop-shadow-[0_6px_24px_rgba(0,0,0,0.85)]">
+            EPIGRAPHI <span className="gold-text">DZ</span>
+          </h1>
+          <p className="text-base sm:text-xl 2xl:text-2xl text-[#F3DDAA] font-medium leading-relaxed">
+            {t("landing", "heroAr")}
+          </p>
+        </motion.div>
+      </main>
 
-      {/* Bottom section */}
-      <motion.div
-        initial={{ opacity: 0, y: 30 }}
+      <motion.footer
+        initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 1.2 }}
-        className="relative z-20 px-8 pb-10 space-y-5"
+        transition={{ duration: 0.4, delay: 0.2, ease: LUXURY_EASE }}
+        className="relative z-20 px-6 pb-9 space-y-5 max-w-md w-full mx-auto"
       >
-        {/* Progress */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <p className="font-mono text-[10px] text-muted-foreground tracking-wider">{statusText}</p>
-            <p className="font-mono text-xs font-bold text-primary">{progress}%</p>
-          </div>
-          <div className="h-1 rounded-full overflow-hidden" style={{ background: 'hsl(40 8% 15%)' }}>
-            <motion.div
-              className="h-full rounded-full gold-gradient"
-              style={{ width: `${progress}%` }}
-              transition={{ duration: 0.1 }}
-            />
-          </div>
+        <button
+          type="button"
+          onClick={handleStart}
+          className="btn-neon w-full h-14 flex items-center justify-center gap-3 text-base font-display"
+        >
+          <span>{t("landing", "startExploring")}</span>
+          <ArrowRight className="w-5 h-5 rtl:rotate-180" />
+        </button>
+
+        <div className="flex flex-wrap items-center justify-center gap-4 text-[11px] font-mono text-[#B5A58E]">
+          <button
+            type="button"
+            onClick={() => navigate("/privacy")}
+            className="min-h-[36px] px-2 hover:text-[#FFD36B] transition-colors"
+          >
+            PRIVACY POLICY
+          </button>
+          <span aria-hidden="true">•</span>
+          <button
+            type="button"
+            onClick={() => navigate("/terms")}
+            className="min-h-[36px] px-2 hover:text-[#FFD36B] transition-colors"
+          >
+            TERMS OF USE
+          </button>
         </div>
-
-        {/* CTA Button */}
-        <AnimatePresence>
-          {progress >= 100 && (
-            <motion.button
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              onClick={handleStart}
-              className="btn-neon w-full h-14 flex items-center justify-center gap-3 text-base font-display"
-            >
-              {t("landing", "startExploring")}
-              <ArrowRight className="w-5 h-5" />
-            </motion.button>
-          )}
-        </AnimatePresence>
-
-        {/* Footer */}
-        <p className="font-mono text-[9px] text-center text-muted-foreground/40 tracking-wider">
-          ENTERPRISE AI CORE • SYSTEM V2.4.0 • HERITAGE GRADE
-        </p>
-      </motion.div>
+      </motion.footer>
     </div>
   );
 };

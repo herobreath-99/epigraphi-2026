@@ -1,52 +1,71 @@
-import { useNavigate } from "react-router-dom";
-import { Home, Map, Camera, BookOpen, User } from "lucide-react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { motion } from "framer-motion";
+import { Home, FlaskConical, BookOpen, MapPin, Crown } from "lucide-react";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { LUXURY_EASE } from "@/components/layout/PageTransition";
 
 interface BottomNavProps {
-  active: "home" | "analyze" | "scan" | "map" | "history" | "settings";
+  active?: string;
 }
 
 const navItems = [
-  { id: "home" as const, icon: Home, labelKey: "home", path: "/dashboard" },
-  { id: "scan" as const, icon: Camera, labelKey: "scan", path: "/scanner" },
-  { id: "map" as const, icon: Map, labelKey: "map", path: "/map" },
-  { id: "history" as const, icon: BookOpen, labelKey: "history", path: "/history" },
-  { id: "settings" as const, icon: User, labelKey: "settings", path: "/settings" },
+  { id: "home", icon: Home, labelKey: "home", path: "/dashboard", matches: ["/dashboard"] },
+  { id: "lab", icon: FlaskConical, labelKey: "scan", path: "/scanner", matches: ["/scanner", "/enhance", "/results"] },
+  { id: "library", icon: BookOpen, labelKey: "history", path: "/library", matches: ["/library", "/history", "/research"] },
+  { id: "map", icon: MapPin, labelKey: "map", path: "/map", matches: ["/map"] },
+  { id: "subscriptions", icon: Crown, labelKey: "subscriptions", path: "/subscriptions", matches: ["/subscriptions", "/my-subscription", "/checkout", "/payments"] },
 ];
 
 const BottomNav = ({ active }: BottomNavProps) => {
   const navigate = useNavigate();
-  const { t } = useLanguage();
+  const { pathname } = useLocation();
+  const { t, dir } = useLanguage();
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 flex border-t border-border/30 bg-background/95 backdrop-blur-xl px-2 pb-6 pt-2 z-50">
-      {navItems.map((item) => {
-        const isActive = active === item.id || (active === "analyze" && item.id === "history");
-        const isScan = item.id === "scan";
+    <div
+      dir={dir}
+      className="lg:hidden fixed inset-x-3 bottom-[max(0.6rem,env(safe-area-inset-bottom))] z-40 pointer-events-none flex justify-center"
+    >
+      <nav
+        aria-label="Mobile navigation"
+        className="pointer-events-auto w-full max-w-lg rounded-2xl border border-[#D5A644]/35 bg-gradient-to-b from-[#1F150F]/95 to-[#0D0A08]/96 backdrop-blur-2xl px-1.5 py-1 shadow-[0_20px_44px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(243,221,170,0.18)]"
+      >
+        <div className="grid grid-cols-5 items-center gap-0.5">
+          {navItems.map((item) => {
+            const isActive =
+              active === item.id ||
+              item.matches.some((m) => pathname === m || pathname.startsWith(m + "/"));
 
-        return (
-          <button
-            key={item.id}
-            onClick={() => navigate(item.path)}
-            className={`flex flex-1 flex-col items-center justify-center gap-1 transition-all ${
-              isScan ? "" : isActive ? "text-primary" : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {isScan ? (
-              <div className="flex items-center justify-center -mt-6 w-14 h-14 rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/30">
-                <Camera className="w-6 h-6" />
-              </div>
-            ) : (
-              <div className="flex h-8 items-center justify-center">
-                <item.icon className="w-5 h-5" />
-              </div>
-            )}
-            <span className={`text-[10px] font-bold uppercase tracking-tighter font-mono ${isActive ? "text-primary" : ""}`}>
-              {t("nav", item.labelKey)}
-            </span>
-          </button>
-        );
-      })}
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigate(item.path)}
+                className={`relative flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl px-1 transition-colors duration-200 ${
+                  isActive ? "text-[#FFD36B]" : "text-[#B5A58E] hover:text-[#FFF8E9]"
+                }`}
+              >
+                {isActive && (
+                  <motion.span
+                    layoutId="mobile-bottom-nav-pill"
+                    transition={{ duration: 0.22, ease: LUXURY_EASE }}
+                    className="absolute inset-0.5 rounded-xl bg-gradient-to-b from-[#D5A644]/22 to-[#302014]/30 border border-[#D5A644]/40"
+                    aria-hidden="true"
+                  />
+                )}
+                <item.icon
+                  className={`relative z-10 w-[19px] h-[19px] transition-transform duration-200 ${
+                    isActive ? "text-[#FFD36B]" : ""
+                  }`}
+                />
+                <span className="relative z-10 text-[10px] font-semibold leading-none truncate max-w-full">
+                  {t("nav", item.labelKey)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 };

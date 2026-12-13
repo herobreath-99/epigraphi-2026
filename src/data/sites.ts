@@ -108,6 +108,8 @@ siteCoords["timgad"] = [35.4849, 6.4685]; siteCoords["djemila"] = [36.3214, 5.73
 siteCoords["guelma"] = [36.4622, 7.4264]; siteCoords["lambaesis"] = [35.4935, 6.2585]; siteCoords["hippo regius"] = [36.8965, 7.7525];
 siteCoords["caesarea"] = [36.6064, 2.1928]; siteCoords["madauros"] = [36.0769, 7.8165]; siteCoords["tiddis"] = [36.2886, 6.5553];
 siteCoords["theveste"] = [35.4039, 8.1204]; siteCoords["tébessa"] = [35.4039, 8.1204];
+siteCoords["cirta"] = [36.3650, 6.6147]; siteCoords["constantine"] = [36.3650, 6.6147];
+siteCoords["aurès"] = [35.2597, 6.3489]; siteCoords["aures"] = [35.2597, 6.3489];
 
 /** Haversine distance in meters */
 export function distanceM(lat1: number, lng1: number, lat2: number, lng2: number): number {

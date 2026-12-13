@@ -1,8 +1,7 @@
-import { createLovableAuth } from "@lovable.dev/cloud-auth-js";
+import { signInWithPopup } from "firebase/auth";
 import type { OAuthProvider } from "@lovable.dev/cloud-auth-js";
-import { supabase, isSupabaseConfigured } from "../supabase/client";
-
-const lovableAuth = isSupabaseConfigured ? createLovableAuth() : null;
+import { auth, googleProvider } from "@/lib/firebase";
+import { ensureUserProfile } from "@/lib/firestoreStore";
 
 type SignInOptions = {
   redirect_uri?: string;
@@ -11,36 +10,20 @@ type SignInOptions = {
 
 export const lovable = {
   auth: {
-    signInWithOAuth: async (provider: OAuthProvider, opts?: SignInOptions) => {
-      if (!isSupabaseConfigured || !lovableAuth) {
-        await supabase.auth.setSession({
-          access_token: "mock-access-token",
-          refresh_token: "mock-refresh-token",
-        });
-        return { redirected: false, error: null };
-      }
-
-      const result = await lovableAuth.signInWithOAuth(provider, {
-        ...opts,
-        extraParams: {
-          ...opts?.extraParams,
-        },
-      });
-
-      if (result.redirected) {
-        return result;
-      }
-
-      if (result.error) {
-        return result;
+    signInWithOAuth: async (provider: OAuthProvider, _opts?: SignInOptions) => {
+      if (provider !== "google") {
+        return { redirected: false, error: new Error(`Unsupported OAuth provider: ${provider}`) };
       }
 
       try {
-        await supabase.auth.setSession(result.tokens);
+        const cred = await signInWithPopup(auth, googleProvider);
+        await ensureUserProfile(cred.user).catch((err) => {
+          console.warn("Deferred profile sync after Google OAuth:", err);
+        });
+        return { redirected: false, error: null, user: cred.user };
       } catch (e) {
-        return { error: e instanceof Error ? e : new Error(String(e)) };
+        return { redirected: false, error: e instanceof Error ? e : new Error(String(e)) };
       }
-      return result;
     },
   },
 };

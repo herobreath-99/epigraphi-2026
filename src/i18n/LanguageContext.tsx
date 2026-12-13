@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback, type ReactNode } from "react";
+import { createContext, useContext, useState, useCallback, useEffect, type Context, type ReactNode } from "react";
 import { type Language, translations } from "./translations";
 
 interface LanguageContextType {
@@ -9,13 +9,28 @@ interface LanguageContextType {
   isRTL: boolean;
 }
 
-const LanguageContext = createContext<LanguageContextType | null>(null);
+const LANG_CONTEXT_KEY = Symbol.for("epigraphi.LanguageContext");
+const langGlobalStore = globalThis as typeof globalThis & {
+  [LANG_CONTEXT_KEY]?: Context<LanguageContextType | null>;
+};
+
+const LanguageContext: Context<LanguageContextType | null> =
+  langGlobalStore[LANG_CONTEXT_KEY] ??
+  (langGlobalStore[LANG_CONTEXT_KEY] = createContext<LanguageContextType | null>(null));
 
 export const LanguageProvider = ({ children }: { children: ReactNode }) => {
   const [lang, setLangState] = useState<Language>(() => {
     const saved = localStorage.getItem("epigraphi-lang");
-    return (saved as Language) || "ar";
+    return (saved as Language) === "en" || (saved as Language) === "fr" ? (saved as Language) : "ar";
   });
+
+  const dir = lang === "ar" ? "rtl" : "ltr";
+  const isRTL = lang === "ar";
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = dir;
+  }, [lang, dir]);
 
   const setLang = useCallback((newLang: Language) => {
     setLangState(newLang);
@@ -32,9 +47,6 @@ export const LanguageProvider = ({ children }: { children: ReactNode }) => {
     },
     [lang]
   );
-
-  const dir = lang === "ar" ? "rtl" : "ltr";
-  const isRTL = lang === "ar";
 
   return (
     <LanguageContext.Provider value={{ lang, setLang, t, dir, isRTL }}>

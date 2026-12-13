@@ -1,213 +1,737 @@
-import { useState } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import {
+  FolderPlus,
+  Folder,
+  Trash2,
+  Save,
+  Download,
+  FileJson,
+  Columns2,
+  FileText,
+  Quote,
+  Tag,
+  Plus,
+  X,
+  Loader2,
+  Copy,
+  Check,
+  BookOpen,
+} from "lucide-react";
 import { motion } from "framer-motion";
-import { ArrowLeft, FlaskConical, Copy, Check, Download, BookOpen, Columns2, FileText, Quote, ChevronDown } from "lucide-react";
-import BottomNav from "@/components/BottomNav";
+import AppShell from "@/components/layout/AppShell";
+import { SectionFadeIn } from "@/components/layout/PageTransition";
+import { useAuth } from "@/hooks/useAuth";
 import { useLanguage } from "@/i18n/LanguageContext";
+import {
+  listUserScans,
+  listResearchFolders,
+  createResearchFolder,
+  deleteResearchFolder,
+  updateScanResearch,
+  type ScanRecord,
+  type ResearchFolderRecord,
+  type ScanAnalysis,
+} from "@/lib/firestoreStore";
+import { exportAnalysisPdf } from "@/lib/exportPdf";
 import { toast } from "sonner";
 
 const Research = () => {
-  const navigate = useNavigate();
   const location = useLocation();
-  const { t, dir } = useLanguage();
-  const analysis = location.state?.analysis ?? null;
-  const imageUrl = location.state?.imageUrl ?? null;
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const { t, lang } = useLanguage();
+  const navState = (location.state as { scanId?: string; scanRecord?: ScanRecord; analysis?: ScanAnalysis } | null) ?? null;
+
+  const [scans, setScans] = useState<ScanRecord[]>([]);
+  const [folders, setFolders] = useState<ResearchFolderRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [selectedFolderId, setSelectedFolderId] = useState<string>("all");
+  const [selectedScanId, setSelectedScanId] = useState<string>(navState?.scanId ?? navState?.scanRecord?.id ?? "");
+  const [compareScanId, setCompareScanId] = useState<string>("");
+
+  const [newFolderName, setNewFolderName] = useState("");
+  const [creatingFolder, setCreatingFolder] = useState(false);
 
   const [activeTab, setActiveTab] = useState<"editor" | "compare" | "cite">("editor");
-  const [leidenText, setLeidenText] = useState(analysis?.diplomatic?.content ?? "[---] L(ucius) SERGIVS [---]\nFIL(ius) MARC(i)\nDEC(urio) COL(oniae)\nTHAMVG(adensis)");
-  const [normalizedText, setNormalizedText] = useState(analysis?.normalized?.content ?? "Lucius Sergius, filius Marci, decurio coloniae Thamugadiensis");
-  const [copied, setCopied] = useState(false);
+  const [leidenText, setLeidenText] = useState("");
+  const [notes, setNotes] = useState("");
+  const [tags, setTags] = useState<string[]>([]);
+  const [newTag, setNewTag] = useState("");
+  const [folderAssign, setFolderAssign] = useState<string>("");
+  const [customRef, setCustomRef] = useState("");
+  const [saving, setSaving] = useState(false);
+
   const [citationStyle, setCitationStyle] = useState<"apa" | "bibtex" | "chicago">("apa");
-  const [showCitationDropdown, setShowCitationDropdown] = useState(false);
+  const [copied, setCopied] = useState(false);
 
-  const fragmentId = analysis?.fragmentId ?? "TIMGAD-FRAG-042";
-  const site = analysis?.site ?? "Timgad";
-  const region = analysis?.region ?? "Batna, Algeria";
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    Promise.all([listUserScans(user.id), listResearchFolders(user.id)])
+      .then(([scanData, folderData]) => {
+        if (cancelled) return;
+        setScans(scanData);
+        setFolders(folderData);
+        const initial =
+          scanData.find((s) => s.id === (navState?.scanId ?? navState?.scanRecord?.id)) ?? scanData[0] ?? null;
+        if (initial) {
+          setSelectedScanId(initial.id);
+          hydrateEditor(initial);
+          if (scanData.length > 1) setCompareScanId(scanData.find((s) => s.id !== initial.id)?.id ?? "");
+        }
+      })
+      .catch(console.error)
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
 
-  const generateCitation = () => {
-    const year = new Date().getFullYear();
-    switch (citationStyle) {
-      case "apa": return `Epigraphi Dz. (${year}). Inscription analysis: ${fragmentId}. AI-assisted epigraphic reading from ${site}, ${region}. Epigraphi Dz Platform. Retrieved ${new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}.`;
-      case "bibtex": return `@misc{epigraphi_${fragmentId.toLowerCase().replace(/[^a-z0-9]/g, "_")},\n  title = {Inscription Analysis: ${fragmentId}},\n  author = {Epigraphi Dz},\n  year = {${year}},\n  howpublished = {Epigraphi Dz Platform},\n  note = {AI-assisted reading from ${site}, ${region}}\n}`;
-      case "chicago": return `Epigraphi Dz. "${fragmentId}: Inscription Analysis." AI-assisted epigraphic reading. ${site}, ${region}. Epigraphi Dz, ${year}.`;
+  const hydrateEditor = (scan: ScanRecord) => {
+    setLeidenText(
+      scan.manual_transcription ?? scan.analysis?.diplomatic?.content ?? scan.analysis?.ocrOriginalText ?? "",
+    );
+    setNotes(scan.notes ?? "");
+    setTags(scan.tags ?? []);
+    setFolderAssign(scan.folder_id ?? "");
+  };
+
+  const selectedScan = scans.find((s) => s.id === selectedScanId) ?? null;
+  const compareScan = scans.find((s) => s.id === compareScanId) ?? null;
+
+  const visibleScans =
+    selectedFolderId === "all"
+      ? scans
+      : selectedFolderId === "unfiled"
+      ? scans.filter((s) => !s.folder_id)
+      : scans.filter((s) => s.folder_id === selectedFolderId);
+
+  const handleSelectScan = (scan: ScanRecord) => {
+    setSelectedScanId(scan.id);
+    hydrateEditor(scan);
+  };
+
+  const handleCreateFolder = async () => {
+    if (!user || !newFolderName.trim()) return;
+    setCreatingFolder(true);
+    try {
+      const id = await createResearchFolder(user.id, { name: newFolderName.trim() });
+      const created: ResearchFolderRecord = {
+        id,
+        userId: user.id,
+        name: newFolderName.trim(),
+        description: null,
+        color: "#C69A48",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      setFolders((prev) => [created, ...prev]);
+      setNewFolderName("");
+      toast.success(lang === "ar" ? "تم إنشاء مجلد البحث" : "Folder created");
+    } catch {
+      toast.error(lang === "ar" ? "تعذر إنشاء المجلد" : "Failed to create folder");
+    } finally {
+      setCreatingFolder(false);
     }
   };
 
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    toast.success(t("research", "copiedToClipboard"));
-    setTimeout(() => setCopied(false), 2000);
+  const handleDeleteFolder = async (folderId: string) => {
+    try {
+      await deleteResearchFolder(folderId);
+      setFolders((prev) => prev.filter((f) => f.id !== folderId));
+      if (selectedFolderId === folderId) setSelectedFolderId("all");
+      toast.success(lang === "ar" ? "تم حذف المجلد" : "Folder deleted");
+    } catch {
+      toast.error(lang === "ar" ? "فشل حذف المجلد" : "Delete failed");
+    }
   };
 
-  const exportMarkdown = () => {
-    const md = `# Inscription Analysis: ${fragmentId}\n## Site: ${site}, ${region}\n\n### Diplomatic Reading (Leiden Conventions)\n\`\`\`\n${leidenText}\n\`\`\`\n\n### Normalized Reading\n${normalizedText}\n\n### Expanded Reading\n${analysis?.expanded?.content ?? "N/A"}\n\n### Translation\n**Arabic:** ${analysis?.translation?.ar ?? "N/A"}\n**French:** ${analysis?.translation?.fr ?? "N/A"}\n**English:** ${analysis?.translation?.en ?? "N/A"}\n\n### AI Commentary\n${analysis?.aiCommentary ?? "N/A"}\n\n### References\n${(analysis?.references ?? []).map((r: string) => `- ${r}`).join("\n")}\n\n---\n*Generated by Epigraphi Dz — AI-Powered Heritage Digitization*\n*Citation: ${generateCitation()}*\n`;
-    const blob = new Blob([md], { type: "text/markdown" });
+  const handleSaveWorkspace = async () => {
+    if (!selectedScan) return;
+    setSaving(true);
+    try {
+      const existingRefs = selectedScan.analysis?.references ?? [];
+      const updatedAnalysis = customRef.trim()
+        ? {
+            ...(selectedScan.analysis ?? {}),
+            references: [...existingRefs, customRef.trim()],
+          }
+        : selectedScan.analysis;
+
+      await updateScanResearch(selectedScan.id, {
+        manualTranscription: leidenText,
+        notes,
+        tags,
+        folderId: folderAssign || null,
+        analysis: updatedAnalysis,
+      });
+
+      setScans((prev) =>
+        prev.map((s) =>
+          s.id === selectedScan.id
+            ? {
+                ...s,
+                manual_transcription: leidenText,
+                notes,
+                tags,
+                folder_id: folderAssign || null,
+                analysis: updatedAnalysis,
+              }
+            : s,
+        ),
+      );
+      setCustomRef("");
+      toast.success(lang === "ar" ? "تم حفظ الملاحظات والتحرير في السحابة" : "Research changes saved");
+    } catch {
+      toast.error(lang === "ar" ? "تعذر الحفظ" : "Save failed");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleAddTag = () => {
+    const clean = newTag.trim();
+    if (!clean || tags.includes(clean)) return;
+    setTags((prev) => [...prev, clean].slice(0, 20));
+    setNewTag("");
+  };
+
+  const generateCitation = () => {
+    const fid = selectedScan?.analysis?.fragmentId ?? selectedScan?.fragment_id ?? "EP-DZ-SCAN";
+    const site = selectedScan?.site ?? selectedScan?.analysis?.site ?? "Algeria";
+    const year = new Date().getFullYear();
+    if (citationStyle === "bibtex") {
+      return `@misc{epigraphi_${fid.toLowerCase().replace(/[^a-z0-9]/g, "_")},\n  title = {Epigraphic Analysis: ${fid}},\n  author = {Epigraphi DZ Research Platform},\n  year = {${year}},\n  note = {Provenance: ${site}}\n}`;
+    }
+    if (citationStyle === "chicago") {
+      return `Epigraphi DZ. "${fid}: Epigraphic Analysis." ${site}. Accessed ${new Date().toISOString().slice(0, 10)}.`;
+    }
+    return `Epigraphi DZ (${year}). Epigraphic Analysis: ${fid} [${site}]. Epigraphi DZ Platform.`;
+  };
+
+  const handleExportJson = () => {
+    if (!selectedScan) return;
+    const blob = new Blob([JSON.stringify(selectedScan, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement("a"); a.href = url; a.download = `${fragmentId}-analysis.md`; a.click();
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `epigraphi-${selectedScan.fragment_id ?? selectedScan.id}.json`;
+    a.click();
     URL.revokeObjectURL(url);
-    toast.success(t("research", "reportExported"));
+    toast.success(lang === "ar" ? "تم تصدير ملف JSON العلمي" : "Structured JSON exported");
   };
-
-  const tabs = [
-    { id: "editor" as const, icon: FileText, label: t("research", "leidenEditor") },
-    { id: "compare" as const, icon: Columns2, label: t("research", "compare") },
-    { id: "cite" as const, icon: Quote, label: t("research", "cite") },
-  ];
-
-  const leidenLegend = [
-    ["[abc]", t("research", "missingLettersRestored")],
-    ["(abc)", t("research", "abbreviationExpanded")],
-    ["[---]", t("research", "unspecifiedLostText")],
-    ["⌜abc⌝", t("research", "correctionByScribe")],
-    ["{{abc}}", t("research", "deliberatelyDeletedText")],
-    ["vac.", t("research", "intentionalBlank")],
-  ];
 
   return (
-    <div className="flex min-h-screen flex-col bg-background pb-24">
-      <div className="flex items-center justify-between px-4 pt-12 pb-4 border-b border-border/50 bg-card/30 backdrop-blur-md">
-        <button onClick={() => navigate(-1)} className="text-foreground p-2 rounded-lg hover:bg-secondary transition-colors"><ArrowLeft className="w-5 h-5" /></button>
-        <div className="flex items-center gap-2"><FlaskConical className="w-5 h-5 text-gold" /><h1 className="font-display text-sm font-bold tracking-wider uppercase gold-text">{t("research", "researchMode")}</h1></div>
-        <button onClick={exportMarkdown} className="text-gold p-2 rounded-lg hover:bg-secondary transition-colors"><Download className="w-5 h-5" /></button>
-      </div>
-
-      <div className="px-4 py-3 bg-secondary/30 border-b border-border/30 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span className="text-[10px] font-display font-bold text-gold tracking-widest">{fragmentId}</span>
-          <span className="text-[10px] text-muted-foreground">•</span>
-          <span className="text-[10px] text-muted-foreground">{site}</span>
+    <AppShell
+      title={t("research", "researchMode")}
+      subtitle={
+        lang === "ar"
+          ? "إدارة المجلدات، التدوين وفق ليدن، الملاحظات الخاصة، والمقارنة والتصدير العلمي"
+          : "Folders, Leiden transcription, private notes, multi-scan comparison & PDF/JSON export"
+      }
+      activeScanContext={(selectedScan?.analysis as Record<string, unknown>) ?? null}
+    >
+      {loading ? (
+        <div className="epigraphi-glass p-14 flex justify-center">
+          <Loader2 className="w-8 h-8 animate-spin text-[#FFD36B]" />
         </div>
-        {analysis?.scriptType && <span className="text-[10px] bg-gold/10 text-gold px-2 py-0.5 rounded-full font-bold">{analysis.scriptType}</span>}
-      </div>
-
-      <div className="px-4 py-3 flex gap-2 border-b border-border/30">
-        {tabs.map((tab) => (
-          <button key={tab.id} onClick={() => setActiveTab(tab.id)} className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all ${activeTab === tab.id ? "gold-gradient text-primary-foreground shadow-lg shadow-gold/20" : "bg-secondary/50 text-muted-foreground hover:text-foreground"}`}>
-            <tab.icon className="w-4 h-4" />{tab.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="px-4 py-6 space-y-6 flex-1">
-        {activeTab === "editor" && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="font-display text-xs font-bold tracking-wider uppercase text-foreground">{t("research", "diplomaticText")}</h3>
-                <button onClick={() => copyToClipboard(leidenText)} className="p-1.5 rounded-md hover:bg-secondary transition-colors">
-                  {copied ? <Check className="w-4 h-4 text-success" /> : <Copy className="w-4 h-4 text-muted-foreground" />}
+      ) : (
+        <div className="grid lg:grid-cols-12 gap-5">
+          {/* Left Column: Folders & Saved Scans */}
+          <SectionFadeIn className="lg:col-span-4 space-y-4">
+            {/* Folder Creator */}
+            <div className="epigraphi-glass p-4 space-y-3">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#FFD36B]">
+                {lang === "ar" ? "مجلدات البحث" : "Research Folders"}
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newFolderName}
+                  onChange={(e) => setNewFolderName(e.target.value)}
+                  placeholder={lang === "ar" ? "اسم مجلد جديد..." : "New folder name..."}
+                  className="flex-1 h-9 rounded-xl bg-[#0B0908]/80 border border-[#D5A644]/25 px-3 text-xs text-[#FFF8E9] focus:outline-none focus:border-[#FFD36B]/70 transition-colors"
+                />
+                <button
+                  type="button"
+                  disabled={creatingFolder || !newFolderName.trim()}
+                  onClick={handleCreateFolder}
+                  className="h-9 px-3 rounded-xl gold-cta flex items-center justify-center disabled:opacity-40"
+                >
+                  <FolderPlus className="w-4 h-4" />
                 </button>
               </div>
-              <textarea value={leidenText} onChange={(e) => setLeidenText(e.target.value)} className="w-full h-40 bg-secondary/40 border border-border/50 rounded-xl p-4 font-mono text-sm text-foreground resize-none focus:outline-none focus:ring-1 focus:ring-gold/30 placeholder:text-muted-foreground" dir="ltr" placeholder={t("research", "enterLeidenText")} />
-              <div className="mt-2 flex flex-wrap gap-2">
-                {["[---]", "()", "⌜⌝", "{{  }}", "---", "vac.", "sic"].map((symbol) => (
-                  <button key={symbol} onClick={() => setLeidenText(prev => prev + " " + symbol)} className="text-[10px] font-mono bg-secondary/60 text-muted-foreground px-2.5 py-1.5 rounded-md hover:bg-secondary hover:text-foreground transition-colors border border-border/30">{symbol}</button>
-                ))}
-              </div>
-            </div>
-            <div>
-              <h3 className="font-display text-xs font-bold tracking-wider uppercase text-foreground mb-2">{t("research", "normalizedReading")}</h3>
-              <textarea value={normalizedText} onChange={(e) => setNormalizedText(e.target.value)} className="w-full h-24 bg-secondary/40 border border-border/50 rounded-xl p-4 text-sm text-foreground resize-none focus:outline-none focus:ring-1 focus:ring-gold/30" dir="ltr" />
-            </div>
-            <div className="glass-card-gold p-4">
-              <h4 className="font-display text-[10px] font-bold tracking-wider uppercase text-gold mb-3">{t("research", "leidenLegend")}</h4>
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
-                {leidenLegend.map(([symbol, desc], i) => (
-                  <div key={i} className="flex items-start gap-2"><code className="text-gold font-mono shrink-0">{symbol}</code><span className="text-muted-foreground">{desc}</span></div>
-                ))}
-              </div>
-            </div>
-          </motion.div>
-        )}
 
-        {activeTab === "compare" && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
-            <h3 className="font-display text-xs font-bold tracking-wider uppercase text-foreground">{t("research", "sideBySide")}</h3>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="glass-card-gold p-3 rounded-xl">
-                <p className="text-[10px] font-display font-bold text-gold tracking-widest mb-2">{t("research", "image")}</p>
-                <div className="rounded-lg overflow-hidden bg-secondary h-40"><img src={imageUrl ?? "/images/inscription.jpg"} alt="Inscription" className="w-full h-full object-cover" /></div>
-              </div>
-              <div className="glass-card-gold p-3 rounded-xl">
-                <p className="text-[10px] font-display font-bold text-gold tracking-widest mb-2">DIPLOMATIC</p>
-                <div className="bg-secondary/40 rounded-lg p-3 h-40 overflow-y-auto"><p className="font-mono text-xs text-foreground leading-relaxed whitespace-pre-wrap">{leidenText}</p></div>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="glass-card-gold p-3 rounded-xl">
-                <p className="text-[10px] font-display font-bold text-gold tracking-widest mb-2">NORMALIZED</p>
-                <div className="bg-secondary/40 rounded-lg p-3"><p className="text-xs text-foreground leading-relaxed">{normalizedText}</p></div>
-              </div>
-              <div className="glass-card-gold p-3 rounded-xl">
-                <p className="text-[10px] font-display font-bold text-gold tracking-widest mb-2">EXPANDED</p>
-                <div className="bg-secondary/40 rounded-lg p-3"><p className="text-xs text-foreground leading-relaxed">{analysis?.expanded?.content ?? "Lucius Sergius, filius Marci, decurio coloniae Thamugadiensis."}</p></div>
-              </div>
-            </div>
-            <div className="glass-card-gold p-4 rounded-xl">
-              <p className="text-[10px] font-display font-bold text-gold tracking-widest mb-3">{t("research", "translations")}</p>
-              <div className="space-y-3">
-                {[
-                  { lang: "العربية", text: analysis?.translation?.ar ?? "لوسيوس سيرجيوس، ابن ماركوس، عضو مجلس مستعمرة تيمقاد.", rtl: true },
-                  { lang: "Français", text: analysis?.translation?.fr ?? "Lucius Sergius, fils de Marcus, décurion de la colonie de Thamugadi.", rtl: false },
-                  { lang: "English", text: analysis?.translation?.en ?? "Lucius Sergius, son of Marcus, decurion of the colony of Thamugadi.", rtl: false },
-                ].map((tr, i) => (
-                  <div key={i} className="bg-secondary/30 rounded-lg p-3">
-                    <p className="text-[10px] font-bold text-muted-foreground mb-1">{tr.lang}</p>
-                    <p className="text-xs text-foreground leading-relaxed" dir={tr.rtl ? "rtl" : "ltr"}>{tr.text}</p>
+              <div className="space-y-1 max-h-48 overflow-y-auto">
+                <button
+                  type="button"
+                  onClick={() => setSelectedFolderId("all")}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition-colors ${
+                    selectedFolderId === "all"
+                      ? "bg-[#302014] border border-[#D5A644]/35 text-[#FFD36B] font-semibold"
+                      : "text-[#B5A58E] hover:bg-[#302014]/40 hover:text-[#FFF8E9]"
+                  }`}
+                >
+                  <span>{lang === "ar" ? "جميع النقوش المحفوظة" : "All Saved Inscriptions"}</span>
+                  <span className="font-mono tabular-nums">{scans.length}</span>
+                </button>
+                {folders.map((f) => (
+                  <div key={f.id} className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFolderId(f.id)}
+                      className={`flex-1 flex items-center justify-between px-3 py-2 rounded-xl text-xs transition-colors ${
+                        selectedFolderId === f.id
+                          ? "bg-[#302014] border border-[#D5A644]/35 text-[#FFD36B] font-semibold"
+                          : "text-[#B5A58E] hover:bg-[#302014]/40 hover:text-[#FFF8E9]"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <Folder className="w-3.5 h-3.5 text-[#FFD36B] shrink-0" />
+                        <span className="truncate">{f.name}</span>
+                      </span>
+                      <span className="font-mono tabular-nums">{scans.filter((s) => s.folder_id === f.id).length}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteFolder(f.id)}
+                      className="p-1.5 rounded-lg text-[#B5A58E] hover:text-red-400 transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 ))}
               </div>
             </div>
-          </motion.div>
-        )}
 
-        {activeTab === "cite" && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
-            <div>
-              <h3 className="font-display text-xs font-bold tracking-wider uppercase text-foreground mb-4">{t("research", "generateCitation")}</h3>
-              <div className="relative mb-4">
-                <button onClick={() => setShowCitationDropdown(!showCitationDropdown)} className="w-full flex items-center justify-between bg-secondary/40 border border-border/50 rounded-xl px-4 py-3 text-sm text-foreground">
-                  <span>{citationStyle === "apa" ? "APA 7th Edition" : citationStyle === "bibtex" ? "BibTeX" : "Chicago"}</span>
-                  <ChevronDown className={`w-4 h-4 transition-transform ${showCitationDropdown ? "rotate-180" : ""}`} />
+            {/* Inscription Selector List */}
+            <div className="epigraphi-glass p-4 space-y-2.5">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#FFD36B]">
+                {lang === "ar" ? "السجلات" : "Archived Scans"} ({visibleScans.length})
+              </p>
+              {visibleScans.length === 0 ? (
+                <div className="py-6 text-center space-y-2 text-xs text-[#B5A58E]">
+                  <p>{lang === "ar" ? "لا توجد نقوش في هذا المجلد" : "No scans in this view"}</p>
+                  <button
+                    type="button"
+                    onClick={() => navigate("/scanner")}
+                    className="text-[#F3DDAA] underline"
+                  >
+                    {t("dashboard", "startAnalysisBtn")}
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-[400px] overflow-y-auto">
+                  {visibleScans.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => handleSelectScan(s)}
+                      className={`w-full p-2.5 rounded-xl border text-start flex items-center gap-2.5 transition-all ${
+                        selectedScanId === s.id
+                          ? "border-[#FFD36B]/65 bg-gradient-to-r from-[#302014] to-[#1B120D] shadow-[0_0_20px_-8px_rgba(213,166,68,0.3)]"
+                          : "border-[#D5A644]/18 bg-[#0B0908]/65 hover:border-[#D5A644]/45"
+                      }`}
+                    >
+                      <div className="w-11 h-11 rounded-lg bg-[#1B120D] border border-[#D5A644]/20 overflow-hidden shrink-0 flex items-center justify-center">
+                        {s.image_url ? (
+                          <img src={s.image_url} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                        ) : (
+                          <BookOpen className="w-4 h-4 text-[#B5A58E]" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-mono font-bold text-[#F3DDAA] truncate">
+                          {s.analysis?.fragmentId ?? s.title ?? "SCAN"}
+                        </p>
+                        <p className="text-[11px] text-[#B5A58E] truncate">
+                          {s.site ?? s.script_type ?? "—"}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </SectionFadeIn>
+
+          {/* Right Workspace */}
+          <SectionFadeIn delay={0.05} className="lg:col-span-8 space-y-4">
+            {!selectedScan ? (
+              <div className="epigraphi-glass-gold p-10 text-center space-y-3">
+                <BookOpen className="w-10 h-10 text-[#FFD36B]/65 mx-auto" />
+                <p className="text-sm font-bold text-[#FFF8E9]">
+                  {lang === "ar" ? "قم بتحليل نقش أولاً لفتحه في مساحة البحث" : "Analyze an inscription first to edit it here"}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigate("/scanner")}
+                  className="gold-cta px-5 py-2.5 rounded-xl text-xs font-bold"
+                >
+                  {t("dashboard", "startAnalysisBtn")}
                 </button>
-                {showCitationDropdown && (
-                  <div className="absolute top-full left-0 right-0 mt-1 bg-card border border-border rounded-xl overflow-hidden z-20 shadow-lg">
-                    {(["apa", "bibtex", "chicago"] as const).map((style) => (
-                      <button key={style} onClick={() => { setCitationStyle(style); setShowCitationDropdown(false); }} className={`w-full px-4 py-3 text-sm text-left hover:bg-secondary transition-colors ${citationStyle === style ? "text-gold font-bold" : "text-foreground"}`}>
-                        {style === "apa" ? "APA 7th Edition" : style === "bibtex" ? "BibTeX" : "Chicago Manual of Style"}
-                      </button>
-                    ))}
+              </div>
+            ) : (
+              <>
+                {/* Workspace Sub-tabs */}
+                <div className="flex flex-wrap items-center justify-between gap-2 epigraphi-glass p-2.5">
+                  <div className="flex flex-wrap gap-1">
+                    {(
+                      [
+                        { id: "editor", icon: FileText, label: t("research", "leidenEditor") },
+                        { id: "compare", icon: Columns2, label: t("research", "compare") },
+                        { id: "cite", icon: Quote, label: t("research", "cite") },
+                      ] as const
+                    ).map((tb) => {
+                      const active = activeTab === tb.id;
+                      return (
+                        <button
+                          key={tb.id}
+                          type="button"
+                          onClick={() => setActiveTab(tb.id)}
+                          className={`relative flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-colors ${
+                            active ? "text-[#0B0908]" : "text-[#B5A58E] hover:text-[#FFF8E9]"
+                          }`}
+                        >
+                          {active && (
+                            <motion.span
+                              layoutId="research-tab-pill"
+                              transition={{ type: "spring", stiffness: 380, damping: 32 }}
+                              className="absolute inset-0 rounded-lg bg-gradient-to-r from-[#F3DDAA] via-[#FFD36B] to-[#D5A644] shadow-[0_4px_12px_rgba(213,166,68,0.28)]"
+                            />
+                          )}
+                          <tb.icon className="relative z-10 w-3.5 h-3.5" />
+                          <span className="relative z-10">{tb.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={handleSaveWorkspace}
+                    className="gold-cta px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5"
+                  >
+                    {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                    <span>{t("common", "save")}</span>
+                  </button>
+                </div>
+
+                {activeTab === "editor" && (
+                  <div className="space-y-4">
+                    {/* Folder + Tags */}
+                    <div className="epigraphi-glass p-4 grid sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="text-[11px] font-semibold text-[#C69A48] block mb-1.5">
+                          {lang === "ar" ? "تعيين لمجلد البحث" : "Assign to Folder"}
+                        </label>
+                        <select
+                          value={folderAssign}
+                          onChange={(e) => setFolderAssign(e.target.value)}
+                          className="w-full h-10 rounded-xl bg-[#100D0B] border border-[#C69A48]/25 px-3 text-xs text-[#F1E8D5]"
+                        >
+                          <option value="">{lang === "ar" ? "بدون مجلد" : "No folder"}</option>
+                          {folders.map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="text-[11px] font-semibold text-[#C69A48] block mb-1.5">
+                          {lang === "ar" ? "الوسوم البحثية (Tags)" : "Research Tags"}
+                        </label>
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={newTag}
+                            onChange={(e) => setNewTag(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                handleAddTag();
+                              }
+                            }}
+                            placeholder={lang === "ar" ? "مثال: جنائزي، تراجان..." : "e.g. funerary, Trajan..."}
+                            className="flex-1 h-10 rounded-xl bg-[#100D0B] border border-[#C69A48]/25 px-3 text-xs text-[#F1E8D5]"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleAddTag}
+                            className="h-10 px-3 rounded-xl border border-[#C69A48]/35 bg-[#241810] text-[#E9D4A5]"
+                          >
+                            <Plus className="w-4 h-4" />
+                          </button>
+                        </div>
+                        {tags.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 mt-2">
+                            {tags.map((tg) => (
+                              <span
+                                key={tg}
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#C69A48]/15 border border-[#C69A48]/30 px-2 py-0.5 text-[11px] text-[#E9D4A5]"
+                              >
+                                <Tag className="w-3 h-3" />
+                                {tg}
+                                <button type="button" onClick={() => setTags((p) => p.filter((x) => x !== tg))}>
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Manual Leiden Editor */}
+                    <div className="epigraphi-glass p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-[#E9D4A5]">
+                          {t("research", "diplomaticText")}
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText(leidenText);
+                            toast.success(t("common", "copied"));
+                          }}
+                          className="text-xs text-[#A99B86] hover:text-[#E9D4A5] flex items-center gap-1"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>{t("common", "copy")}</span>
+                        </button>
+                      </div>
+                      <textarea
+                        value={leidenText}
+                        onChange={(e) => setLeidenText(e.target.value)}
+                        dir="ltr"
+                        rows={5}
+                        placeholder={t("research", "enterLeidenText")}
+                        className="w-full rounded-xl bg-[#100D0B] border border-[#C69A48]/30 p-3.5 font-mono text-sm text-[#F1E8D5] focus:outline-none focus:border-[#C69A48]"
+                      />
+                      <div className="flex flex-wrap gap-1.5">
+                        {["[---]", "[ ]", "( )", "⌜ ⌝", "{{ }}", "vac.", "sic", "·"].map((sym) => (
+                          <button
+                            key={sym}
+                            type="button"
+                            onClick={() => setLeidenText((prev) => `${prev}${prev ? " " : ""}${sym}`)}
+                            className="px-2.5 py-1 rounded-lg border border-[#C69A48]/25 bg-[#1B130E] font-mono text-xs text-[#E9D4A5] hover:border-[#C69A48]"
+                          >
+                            {sym}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Private Notes + Attach Ref */}
+                    <div className="epigraphi-glass p-4 space-y-3">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-[#E9D4A5]">
+                        {t("research", "normalizedReading")}
+                      </h3>
+                      <textarea
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                        rows={4}
+                        placeholder={
+                          lang === "ar"
+                            ? "سجّل ملاحظاتك الميدانية ومقارناتك العلمية هنا..."
+                            : "Record private archaeological field notes and hypothesis commentary..."
+                        }
+                        className="w-full rounded-xl bg-[#100D0B] border border-[#C69A48]/25 p-3.5 text-sm text-[#F1E8D5] focus:outline-none focus:border-[#C69A48]"
+                      />
+
+                      <div>
+                        <label className="text-[11px] font-semibold text-[#C69A48] block mb-1">
+                          {lang === "ar" ? "إرفاق مرجع علمي إضافي" : "Attach Additional Reference"}
+                        </label>
+                        <input
+                          type="text"
+                          value={customRef}
+                          onChange={(e) => setCustomRef(e.target.value)}
+                          placeholder="e.g. CIL VIII 2394 — Corpus Inscriptionum Latinarum"
+                          className="w-full h-10 rounded-xl bg-[#100D0B] border border-[#C69A48]/25 px-3 text-xs font-mono text-[#F1E8D5]"
+                        />
+                      </div>
+                    </div>
                   </div>
                 )}
-              </div>
-              <div className="glass-card-gold p-4 rounded-xl group relative">
-                <p className={`text-sm text-foreground leading-relaxed ${citationStyle === "bibtex" ? "font-mono text-xs" : ""}`}>{generateCitation()}</p>
-                <button onClick={() => copyToClipboard(generateCitation())} className="absolute top-3 right-3 p-1.5 rounded-md bg-background/50 opacity-0 group-hover:opacity-100 transition-opacity">
-                  {copied ? <Check className="w-4 h-4 text-success" /> : <Copy className="w-4 h-4 text-muted-foreground" />}
-                </button>
-              </div>
-            </div>
-            <div>
-              <div className="flex items-center gap-2 mb-3"><BookOpen className="w-4 h-4 text-gold" /><h3 className="font-display text-xs font-bold tracking-wider uppercase text-foreground">{t("research", "sourceReferences")}</h3></div>
-              <div className="space-y-2">
-                {(analysis?.references ?? ["CIL VIII 2394", "ILAlg II/3 7683", "EDH HD031234"]).map((ref: string, i: number) => (
-                  <div key={i} className="flex items-start gap-2 bg-secondary/30 rounded-lg p-3">
-                    <span className="text-[9px] font-bold text-gold bg-gold/10 px-2 py-0.5 rounded-full mt-0.5 shrink-0">[{i + 1}]</span>
-                    <p className="text-[12px] text-muted-foreground leading-relaxed font-mono">{ref}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <button onClick={exportMarkdown} className="flex items-center justify-center h-14 w-full gold-gradient text-primary-foreground font-bold rounded-xl shadow-lg shadow-gold/20 font-display tracking-wider">
-              <Download className="w-5 h-5 mr-3" />{t("research", "exportFullReport")}
-            </button>
-          </motion.div>
-        )}
-      </div>
 
-      <BottomNav active="analyze" />
-    </div>
+                {activeTab === "compare" && (
+                  <div className="space-y-4">
+                    {/* Compare Multiple Inscriptions */}
+                    <div className="epigraphi-glass p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-xs font-bold text-[#E9D4A5]">
+                          {lang === "ar" ? "مقارنة نقوش متعددة جنباً إلى جنب" : "Compare Two Saved Inscriptions"}
+                        </h3>
+                        <select
+                          value={compareScanId}
+                          onChange={(e) => setCompareScanId(e.target.value)}
+                          className="h-9 rounded-lg bg-[#100D0B] border border-[#C69A48]/30 px-2.5 text-xs text-[#F1E8D5]"
+                        >
+                          <option value="">{lang === "ar" ? "اختر نقشاً للمقارنة..." : "Select scan to compare..."}</option>
+                          {scans
+                            .filter((s) => s.id !== selectedScan.id)
+                            .map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.analysis?.fragmentId ?? s.title ?? s.id} ({s.site ?? "—"})
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+
+                      <div className="grid md:grid-cols-2 gap-4">
+                        {[selectedScan, compareScan].map((item, idx) => (
+                          <div
+                            key={idx}
+                            className="rounded-xl border border-[#C69A48]/20 bg-[#100D0B]/70 p-3 space-y-2.5"
+                          >
+                            {!item ? (
+                              <p className="text-xs text-[#A99B86] py-8 text-center">
+                                {lang === "ar" ? "اختر نقشاً ثانياً من القائمة للمقارنة" : "Select a second scan above"}
+                              </p>
+                            ) : (
+                              <>
+                                <div className="flex items-center justify-between text-xs">
+                                  <span className="font-mono font-bold text-[#E9D4A5]">
+                                    {item.analysis?.fragmentId ?? item.title}
+                                  </span>
+                                  <span className="text-[#A99B86]">{item.site ?? "—"}</span>
+                                </div>
+                                {item.image_url && (
+                                  <img
+                                    src={item.image_url}
+                                    alt=""
+                                    className="w-full h-36 object-contain rounded-lg bg-black/50"
+                                  />
+                                )}
+                                <div className="rounded-lg bg-[#1B130E] p-2.5 font-mono text-xs text-[#F1E8D5] whitespace-pre-wrap" dir="ltr">
+                                  {item.manual_transcription ??
+                                    item.analysis?.ocrOriginalText ??
+                                    item.analysis?.diplomatic?.content ??
+                                    "—"}
+                                </div>
+                                <p className="text-xs text-[#A99B86] leading-relaxed">
+                                  {lang === "fr"
+                                    ? item.analysis?.translation?.fr
+                                    : lang === "en"
+                                    ? item.analysis?.translation?.en
+                                    : item.analysis?.translation?.ar}
+                                </p>
+                              </>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* OCR Version History Comparison */}
+                    {selectedScan.ocr_versions && selectedScan.ocr_versions.length > 0 && (
+                      <div className="epigraphi-glass p-4 space-y-2.5">
+                        <h3 className="text-xs font-bold text-[#E9D4A5]">
+                          {lang === "ar" ? "سجل إصدارات القراءة (OCR Versions)" : "Saved OCR Versions"}
+                        </h3>
+                        <div className="space-y-2">
+                          {selectedScan.ocr_versions.map((ver) => (
+                            <div
+                              key={ver.id}
+                              className="rounded-xl border border-[#C69A48]/20 bg-[#100D0B]/70 p-3 space-y-1"
+                            >
+                              <div className="flex items-center justify-between text-[11px] text-[#C69A48] font-mono">
+                                <span>{ver.label}</span>
+                                <span>{ver.confidence != null ? `${ver.confidence}%` : ""}</span>
+                              </div>
+                              <p className="font-mono text-xs text-[#F1E8D5] whitespace-pre-wrap" dir="ltr">
+                                {ver.text}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {activeTab === "cite" && (
+                  <div className="epigraphi-glass p-5 space-y-4">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-bold text-[#E9D4A5]">{t("research", "generateCitation")}</h3>
+                      <div className="flex gap-1.5">
+                        {(["apa", "bibtex", "chicago"] as const).map((st) => (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => setCitationStyle(st)}
+                            className={`px-3 py-1 rounded-lg text-xs font-mono uppercase ${
+                              citationStyle === st ? "bg-[#C69A48] text-[#100D0B] font-bold" : "bg-[#1B130E] text-[#A99B86]"
+                            }`}
+                          >
+                            {st}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="relative rounded-xl border border-[#C69A48]/25 bg-[#100D0B] p-4 font-mono text-xs text-[#F1E8D5] whitespace-pre-wrap" dir="ltr">
+                      {generateCitation()}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(generateCitation());
+                          setCopied(true);
+                          toast.success(t("research", "copiedToClipboard"));
+                          setTimeout(() => setCopied(false), 1800);
+                        }}
+                        className="absolute top-3 right-3 p-1.5 rounded-lg bg-[#241810] text-[#E9D4A5]"
+                      >
+                        {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+
+                    <div className="grid sm:grid-cols-2 gap-3 pt-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await exportAnalysisPdf({
+                            analysis: selectedScan.analysis ?? { fragmentId: selectedScan.title ?? selectedScan.id },
+                            originalImageUrl: selectedScan.image_url,
+                            enhancedImageUrl: selectedScan.enhanced_image_url,
+                            manualTranscription: leidenText,
+                            notes,
+                            tags,
+                          });
+                          toast.success(t("research", "reportExported"));
+                        }}
+                        className="gold-cta h-12 rounded-xl text-xs font-bold flex items-center justify-center gap-2"
+                      >
+                        <Download className="w-4 h-4" />
+                        <span>{t("research", "exportFullReport")}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleExportJson}
+                        className="epigraphi-btn-secondary h-12 text-xs font-bold flex items-center justify-center gap-2"
+                      >
+                        <FileJson className="w-4 h-4 text-[#FFD36B]" />
+                        <span>{lang === "ar" ? "تصدير ملف بيانات JSON" : "Export Structured JSON"}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </SectionFadeIn>
+        </div>
+      )}
+    </AppShell>
   );
 };
 

@@ -1,0 +1,912 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private researcher profile isolated to the authenticated owner.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "institution": { "type": "string", "maxLength": 200 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "avatarUrl": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "createdAt", "updatedAt"]
+    },
+    "Scan": {
+      "title": "Scan",
+      "description": "Epigraphic inscription scan, enhancement settings, and research notes belonging to a researcher.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "scriptType": { "type": "string", "maxLength": 100 },
+        "fragmentId": { "type": "string", "maxLength": 128 },
+        "region": { "type": "string", "maxLength": 200 },
+        "site": { "type": "string", "maxLength": 200 },
+        "confidence": { "type": "number" },
+        "imageUrl": { "type": "string", "maxLength": 300000 },
+        "enhancedImageUrl": { "type": "string", "maxLength": 300000 },
+        "analysis": { "type": "object" },
+        "folderId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 8000 },
+        "tags": { "type": "array" },
+        "manualTranscription": { "type": "string", "maxLength": 8000 },
+        "ocrVersions": { "type": "array" },
+        "enhancedSettings": { "type": "object" },
+        "analysisStatus": { "type": "string", "maxLength": 40 },
+        "sourceReliability": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "createdAt"]
+    },
+    "ResearchFolder": {
+      "title": "ResearchFolder",
+      "description": "Researcher-created organizational folder for saved epigraphic analyses.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "color": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "createdAt", "updatedAt"]
+    },
+    "Wallet": {
+      "title": "Wallet",
+      "description": "Researcher analysis credit wallet with immutable credit balance invariant.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "balance": { "type": "integer" },
+        "totalCredited": { "type": "integer" },
+        "totalSpent": { "type": "integer" },
+        "currency": { "type": "string", "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "balance", "totalCredited", "totalSpent", "currency", "createdAt", "updatedAt"]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Append-only ledger of wallet credit additions, analysis debits, and automatic refunds.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["welcome", "analysis_debit", "analysis_refund", "ccp_topup"] },
+        "creditsDelta": { "type": "integer" },
+        "amountDzd": { "type": "integer" },
+        "balanceAfter": { "type": "integer" },
+        "description": { "type": "string", "maxLength": 300 },
+        "referenceId": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "creditsDelta", "balanceAfter", "description", "createdAt"]
+    },
+    "CcpRequest": {
+      "title": "CcpRequest",
+      "description": "Manual Algeria Post CCP top-up request requiring admin verification before crediting.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 254 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "packageId": { "type": "string", "maxLength": 64 },
+        "credits": { "type": "integer" },
+        "amountDzd": { "type": "integer" },
+        "reference": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "senderAccount": { "type": "string", "maxLength": 120 },
+        "receiptNote": { "type": "string", "maxLength": 600 },
+        "receiptImageUrl": { "type": "string", "maxLength": 300000 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "packageId", "credits", "amountDzd", "reference", "status", "createdAt"]
+    },
+    "ComparisonSession": {
+      "title": "ComparisonSession",
+      "description": "Saved multi-inscription comparative epigraphy session owned strictly by the authenticated researcher.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientRequestId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "language": { "type": "string", "enum": ["ar", "fr", "en"] },
+        "items": { "type": "array" },
+        "visualSettings": { "type": "object" },
+        "letterAnnotations": { "type": "array" },
+        "similarityMetrics": { "type": "object" },
+        "confirmedNotes": { "type": "string", "maxLength": 8000 },
+        "hypotheses": { "type": "string", "maxLength": 8000 },
+        "edcsLinks": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "language", "items", "createdAt", "updatedAt"]
+    },
+    "FieldRecord": {
+      "title": "FieldRecord",
+      "description": "Field archaeological documentation record with private draft isolation and reviewer-gated public atlas visibility.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientRequestId": { "type": "string", "maxLength": 128 },
+        "revision": { "type": "integer" },
+        "digitalPassportId": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "siteName": { "type": "string", "maxLength": 200 },
+        "siteSlug": { "type": "string", "maxLength": 100 },
+        "region": { "type": "string", "maxLength": 200 },
+        "discoverySource": { "type": "string", "maxLength": 120 },
+        "civilization": { "type": "string", "maxLength": 100 },
+        "periodEstimate": { "type": "string", "maxLength": 160 },
+        "scriptType": { "type": "string", "maxLength": 100 },
+        "language": { "type": "string", "maxLength": 100 },
+        "material": { "type": "string", "maxLength": 120 },
+        "surfaceState": { "type": "string", "maxLength": 200 },
+        "inscriptionOrientation": { "type": "string", "maxLength": 120 },
+        "researcherNotes": { "type": "string", "maxLength": 8000 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "gpsAccuracyMeters": { "type": "number" },
+        "capturedAt": { "type": "string", "maxLength": 64 },
+        "coordinateStatus": { "type": "string", "enum": ["gps_estimated", "human_reviewed", "site_approximate"] },
+        "primaryPhotoThumb": { "type": "string", "maxLength": 300000 },
+        "perceptualHash": { "type": "string", "maxLength": 64 },
+        "photoCount": { "type": "integer" },
+        "extractedTextHint": { "type": "string", "maxLength": 4000 },
+        "legacyIdHint": { "type": "string", "maxLength": 120 },
+        "reviewStatus": { "type": "string", "enum": ["draft", "submitted", "under_review", "needs_more_info", "accepted", "rejected"] },
+        "visibility": { "type": "string", "enum": ["private", "public"] },
+        "verificationLabel": { "type": "string", "enum": ["pending_verification", "accepted_field_discovery", "verified"] },
+        "reviewReason": { "type": "string", "maxLength": 1000 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "linkedExistingId": { "type": "string", "maxLength": 128 },
+        "linkedScanId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "latitude", "longitude", "coordinateStatus", "reviewStatus", "visibility", "verificationLabel", "revision", "photoCount", "createdAt", "updatedAt"]
+    },
+    "FieldRecordMedia": {
+      "title": "FieldRecordMedia",
+      "description": "Synced multi-photo capture entry belonging to a FieldRecord.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "publicAccess": { "type": "boolean" },
+        "role": { "type": "string", "enum": ["overview", "closeup", "raking_light", "scale", "video_poster"] },
+        "mimeType": { "type": "string", "maxLength": 80 },
+        "width": { "type": "integer" },
+        "height": { "type": "integer" },
+        "perceptualHash": { "type": "string", "maxLength": 64 },
+        "thumbnailUrl": { "type": "string", "maxLength": 280000 },
+        "caption": { "type": "string", "maxLength": 300 },
+        "capturedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "publicAccess", "role", "mimeType", "createdAt"]
+    },
+    "FieldRecordNote": {
+      "title": "FieldRecordNote",
+      "description": "Structured chronological field observation note attached to a FieldRecord.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "category": { "type": "string", "enum": ["physical", "preservation", "fractures", "visible_letters", "illegible_zones", "lighting", "capture_difficulty", "general"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "category", "content", "createdAt", "updatedAt"]
+    },
+    "FieldReviewHistory": {
+      "title": "FieldReviewHistory",
+      "description": "Immutable review transition and duplicate-link audit trail for field records.",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recordOwnerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 254 },
+        "fromStatus": { "type": "string", "maxLength": 40 },
+        "toStatus": { "type": "string", "maxLength": 40 },
+        "reason": { "type": "string", "maxLength": 1000 },
+        "linkedExistingId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recordId", "recordOwnerId", "actorId", "fromStatus", "toStatus", "createdAt"]
+    },
+    "SiteResearchNote": {
+      "title": "SiteResearchNote",
+      "description": "Public researcher observation linked to an Algerian archaeological site slug.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "siteSlug": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "content": { "type": "string", "minLength": 2, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "siteSlug", "content", "createdAt", "updatedAt"]
+    },
+    "AiConversation": {
+      "title": "AiConversation",
+      "description": "Owner-isolated persistent conversation thread with Epigraphi AI.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "language": { "type": "string", "enum": ["ar", "fr", "en"] },
+        "contextRoute": { "type": "string", "maxLength": 120 },
+        "contextType": { "type": "string", "enum": ["general", "lab", "results", "compare", "atlas", "field", "passport", "research", "community"] },
+        "contextRefId": { "type": "string", "maxLength": 128 },
+        "contextSummary": { "type": "string", "maxLength": 1000 },
+        "messageCount": { "type": "integer" },
+        "lastMessagePreview": { "type": "string", "maxLength": 300 },
+        "isPinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "language", "messageCount", "isPinned", "createdAt", "updatedAt"]
+    },
+    "AiMessage": {
+      "title": "AiMessage",
+      "description": "Message entry inside an owner-isolated AiConversation with RAG citations and bookmark state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 16000 },
+        "toolUsed": { "type": "string", "maxLength": 64 },
+        "targetLanguage": { "type": "string", "maxLength": 16 },
+        "epistemicLabel": { "type": "string", "maxLength": 64 },
+        "ragSources": { "type": "array" },
+        "suggestedSiteId": { "type": "string", "maxLength": 128 },
+        "followUps": { "type": "array" },
+        "saved": { "type": "boolean" },
+        "attachmentLabel": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "role", "content", "saved", "createdAt"]
+    },
+    "AiSettings": {
+      "title": "AiSettings",
+      "description": "Global Epigraphi AI configuration managed exclusively by administrators.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "defaultModel": { "type": "string", "enum": ["gemini-4-hydrogen", "gemini-3.1-flash-lite", "gemini-4-neon"] },
+        "maxResponseMode": { "type": "string", "enum": ["concise", "balanced", "scholarly_detailed"] },
+        "freeChatEnabled": { "type": "boolean" },
+        "toolCreditCost": { "type": "integer" },
+        "dailyFreeLimitPerUser": { "type": "integer" },
+        "enableLocalRag": { "type": "boolean" },
+        "enableEdcsRag": { "type": "boolean" },
+        "enableCommunityRag": { "type": "boolean" },
+        "showBetaBanner": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enabled", "defaultModel", "maxResponseMode", "freeChatEnabled", "toolCreditCost", "dailyFreeLimitPerUser", "enableLocalRag", "enableEdcsRag", "enableCommunityRag", "showBetaBanner", "updatedAt"]
+    },
+    "AiUsageLog": {
+      "title": "AiUsageLog",
+      "description": "Append-only AI request log supporting idempotency, credit auditability, and error diagnostics.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "clientRequestId": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "tool": { "type": "string", "maxLength": 64 },
+        "model": { "type": "string", "maxLength": 80 },
+        "language": { "type": "string", "enum": ["ar", "fr", "en"] },
+        "creditsCharged": { "type": "integer" },
+        "status": { "type": "string", "enum": ["success", "error", "refunded"] },
+        "errorMessage": { "type": "string", "maxLength": 500 },
+        "sourceCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "clientRequestId", "tool", "model", "language", "creditsCharged", "status", "sourceCount", "createdAt"]
+    },
+    "CommunityProfile": {
+      "title": "CommunityProfile",
+      "description": "Public zero-PII researcher directory profile with privacy controls and admin-gated verification.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "avatarUrl": { "type": "string", "maxLength": 1000 },
+        "bio": { "type": "string", "maxLength": 1500 },
+        "institution": { "type": "string", "maxLength": 180 },
+        "specializations": { "type": "array" },
+        "languages": { "type": "array" },
+        "interests": { "type": "array" },
+        "verifiedResearcher": { "type": "boolean" },
+        "verifiedBadgeNote": { "type": "string", "maxLength": 200 },
+        "showBio": { "type": "boolean" },
+        "showInstitution": { "type": "boolean" },
+        "showActivity": { "type": "boolean" },
+        "showPublicPassports": { "type": "boolean" },
+        "accountStatus": { "type": "string", "enum": ["active", "warned", "suspended"] },
+        "suspensionReason": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "verifiedResearcher", "showBio", "showInstitution", "showActivity", "showPublicPassports", "accountStatus", "createdAt", "updatedAt"]
+    },
+    "CommunityPost": {
+      "title": "CommunityPost",
+      "description": "Scientific publication, discovery announcement, or epigraphic discussion post.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "authorAvatar": { "type": "string", "maxLength": 1000 },
+        "authorVerifiedSnapshot": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["draft", "published", "hidden", "removed"] },
+        "kind": { "type": "string", "enum": ["publication", "discussion", "question"] },
+        "category": { "type": "string", "enum": ["inscription_reading", "translation", "historical_analysis", "archaeological_discovery", "inscription_comparison", "research_question", "scientific_review", "study_article"] },
+        "groupId": { "type": "string", "maxLength": 128 },
+        "groupVisibility": { "type": "string", "enum": ["public", "private", "approval"] },
+        "memberIds": { "type": "array" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "body": { "type": "string", "minLength": 2, "maxLength": 12000 },
+        "epigraphicExcerpt": { "type": "string", "maxLength": 4000 },
+        "references": { "type": "array" },
+        "tags": { "type": "array" },
+        "mediaUrls": { "type": "array" },
+        "linkedRecordType": { "type": "string", "enum": ["scan", "field_record", "passport", "site"] },
+        "linkedRecordId": { "type": "string", "maxLength": 128 },
+        "linkedPassportSnapshot": { "type": "object" },
+        "peerReviewRequested": { "type": "boolean" },
+        "commentCount": { "type": "integer" },
+        "reactionCount": { "type": "integer" },
+        "moderationReason": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "authorVerifiedSnapshot", "status", "kind", "category", "title", "body", "peerReviewRequested", "commentCount", "reactionCount", "createdAt", "updatedAt"]
+    },
+    "CommunityComment": {
+      "title": "CommunityComment",
+      "description": "Threaded scientific comment or nested reply on a community publication or discussion.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "parentCommentId": { "type": "string", "maxLength": 128 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "authorAvatar": { "type": "string", "maxLength": 1000 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "epigraphicExcerpt": { "type": "string", "maxLength": 2000 },
+        "linkedPassportSnapshot": { "type": "object" },
+        "status": { "type": "string", "enum": ["published", "hidden", "removed"] },
+        "moderationReason": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "authorId", "authorName", "body", "status", "createdAt", "updatedAt"]
+    },
+    "CommunityReaction": {
+      "title": "CommunityReaction",
+      "description": "Scientific appreciation/methodology reaction on a community post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["helpful", "insightful", "needs_source", "methodological"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "userId", "type", "createdAt"]
+    },
+    "CommunitySave": {
+      "title": "CommunitySave",
+      "description": "Owner-isolated bookmark of a community publication.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "userId", "createdAt"]
+    },
+    "CommunityGroup": {
+      "title": "CommunityGroup",
+      "description": "Collaborative epigraphic research group with configurable privacy and member roles.",
+      "type": "object",
+      "properties": {
+        "creatorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "creatorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "description": { "type": "string", "minLength": 2, "maxLength": 2000 },
+        "topicCategory": { "type": "string", "maxLength": 80 },
+        "visibility": { "type": "string", "enum": ["public", "private", "approval"] },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "memberIds": { "type": "array" },
+        "moderatorIds": { "type": "array" },
+        "memberCount": { "type": "integer" },
+        "sharedReferences": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["creatorId", "creatorName", "name", "description", "topicCategory", "visibility", "status", "memberIds", "moderatorIds", "memberCount", "createdAt", "updatedAt"]
+    },
+    "CommunityGroupMember": {
+      "title": "CommunityGroupMember",
+      "description": "Membership, join request, or invitation state for a CommunityGroup.",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["owner", "moderator", "member"] },
+        "status": { "type": "string", "enum": ["active", "pending", "invited", "rejected", "removed"] },
+        "invitedBy": { "type": "string", "maxLength": 128 },
+        "requestMessage": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupId", "userId", "userName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "PeerReviewRequest": {
+      "title": "PeerReviewRequest",
+      "description": "Collaborative peer review request preserving author control and revision history.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "linkedScanId": { "type": "string", "maxLength": 128 },
+        "linkedPostId": { "type": "string", "maxLength": 128 },
+        "sourceText": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "proposedReading": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "proposedTranslation": { "type": "string", "maxLength": 4000 },
+        "historicalContext": { "type": "string", "maxLength": 4000 },
+        "sources": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["open", "in_review", "revisions_suggested", "closed"] },
+        "acceptedRevisionHistory": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "title", "sourceText", "proposedReading", "status", "createdAt", "updatedAt"]
+    },
+    "PeerReviewComment": {
+      "title": "PeerReviewComment",
+      "description": "Structured peer-review feedback suggestion that never mutates original author work directly.",
+      "type": "object",
+      "properties": {
+        "reviewId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reviewerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reviewerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "suggestedReading": { "type": "string", "maxLength": 4000 },
+        "suggestedTranslation": { "type": "string", "maxLength": 4000 },
+        "methodologicalNotes": { "type": "string", "minLength": 2, "maxLength": 4000 },
+        "verdict": { "type": "string", "enum": ["comment", "suggest_revision", "endorse_sources", "needs_more_evidence"] },
+        "status": { "type": "string", "enum": ["open", "accepted_by_author", "declined_by_author"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reviewId", "reviewerId", "reviewerName", "methodologicalNotes", "verdict", "status", "createdAt", "updatedAt"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "Deduplicated in-app notification inbox item isolated to recipientId.",
+      "type": "object",
+      "properties": {
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 100 },
+        "type": { "type": "string", "enum": ["comment", "reply", "group_invite", "group_approved", "peer_review_request", "peer_review_comment", "mention", "reaction", "moderation"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "targetPath": { "type": "string", "maxLength": 240 },
+        "dedupKey": { "type": "string", "maxLength": 160 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientId", "actorId", "type", "title", "body", "read", "createdAt"]
+    },
+    "CommunityReport": {
+      "title": "CommunityReport",
+      "description": "Safety and scientific integrity report submitted by community members.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetType": { "type": "string", "enum": ["post", "comment", "user", "group"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetOwnerId": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "enum": ["spam", "misinformation", "copyright", "suspicious_link", "harassment", "other"] },
+        "details": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["open", "resolved_action", "dismissed"] },
+        "resolvedBy": { "type": "string", "maxLength": 128 },
+        "resolutionNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "targetType", "targetId", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "CommunityModerationLog": {
+      "title": "CommunityModerationLog",
+      "description": "Immutable admin/moderator audit log of safety and verification actions.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 254 },
+        "action": { "type": "string", "enum": ["hide_post", "remove_post", "hide_comment", "warn_user", "suspend_user", "restore", "verify_researcher", "unverify_researcher", "dismiss_report"] },
+        "targetType": { "type": "string", "maxLength": 40 },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reason": { "type": "string", "minLength": 2, "maxLength": 600 },
+        "reportId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "action", "targetType", "targetId", "reason", "createdAt"]
+    },
+    "LaunchAuditSnapshot": {
+      "title": "LaunchAuditSnapshot",
+      "description": "Immutable admin launch readiness verification snapshot.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 254 },
+        "decision": { "type": "string", "enum": ["ready", "ready_with_limitations", "not_ready"] },
+        "summaryNote": { "type": "string", "minLength": 4, "maxLength": 1500 },
+        "checks": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "decision", "summaryNote", "checks", "createdAt"]
+    },
+    "SubscriptionPlan": {
+      "title": "SubscriptionPlan",
+      "description": "Admin-editable commercial subscription plan catalog (Basic, Professional, Advanced).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "nameAr": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "nameFr": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "nameEn": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "monthlyPriceDzd": { "type": "integer" },
+        "annualPriceDzd": { "type": "integer" },
+        "monthlyQuota": { "type": "integer" },
+        "annualMonthlyQuota": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "displayOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slug", "nameAr", "nameFr", "nameEn", "monthlyPriceDzd", "annualPriceDzd", "monthlyQuota", "annualMonthlyQuota", "isActive", "displayOrder", "createdAt", "updatedAt"]
+    },
+    "UserSubscription": {
+      "title": "UserSubscription",
+      "description": "Server-authoritative researcher subscription record with manual renewal and queued next subscription.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "planId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "billingCycle": { "type": "string", "enum": ["monthly", "annual"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "EXPIRED", "SCHEDULED", "CANCELLED"] },
+        "startsAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "monthlyQuota": { "type": "integer" },
+        "autoRenew": { "type": "boolean" },
+        "nextSubscriptionId": { "type": "string", "maxLength": 128 },
+        "paymentOrderId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "planId", "billingCycle", "status", "startsAt", "expiresAt", "monthlyQuota", "autoRenew", "createdAt", "updatedAt"]
+    },
+    "SubscriptionPeriod": {
+      "title": "SubscriptionPeriod",
+      "description": "Individual monthly quota period inside a monthly or 12-month annual subscription (no rollover).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "subscriptionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "periodIndex": { "type": "integer" },
+        "startsAt": { "type": "string", "format": "date-time" },
+        "endsAt": { "type": "string", "format": "date-time" },
+        "quotaTotal": { "type": "integer" },
+        "quotaUsed": { "type": "integer" },
+        "quotaRemaining": { "type": "integer" },
+        "rolloverAllowed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "subscriptionId", "userId", "periodIndex", "startsAt", "endsAt", "quotaTotal", "quotaUsed", "quotaRemaining", "rolloverAllowed", "createdAt", "updatedAt"]
+    },
+    "FreeTrialUsage": {
+      "title": "FreeTrialUsage",
+      "description": "Account-bound single free AI translation eligibility & atomic processing lock.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["FREE_TRIAL_AVAILABLE", "FREE_TRIAL_PROCESSING", "FREE_TRIAL_USED", "FREE_TRIAL_FAILED"] },
+        "attemptsCount": { "type": "integer" },
+        "usedScanId": { "type": "string", "maxLength": 128 },
+        "usedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "status", "attemptsCount", "updatedAt"]
+    },
+    "CreditPackage": {
+      "title": "CreditPackage",
+      "description": "Admin-editable Chargily Pay add-on credit pack.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "nameAr": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "nameFr": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "nameEn": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "creditsAmount": { "type": "integer" },
+        "priceDzd": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "displayOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slug", "nameAr", "nameFr", "nameEn", "creditsAmount", "priceDzd", "isActive", "displayOrder", "createdAt", "updatedAt"]
+    },
+    "CreditWallet": {
+      "title": "CreditWallet",
+      "description": "Commercial credit wallet strictly separating purchased balance from promotional balance.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "purchasedBalance": { "type": "integer" },
+        "promoBalance": { "type": "integer" },
+        "totalPurchased": { "type": "integer" },
+        "totalPromoGranted": { "type": "integer" },
+        "totalSpent": { "type": "integer" },
+        "currency": { "type": "string", "maxLength": 16 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "purchasedBalance", "promoBalance", "totalPurchased", "totalPromoGranted", "totalSpent", "currency", "updatedAt"]
+    },
+    "CreditTransaction": {
+      "title": "CreditTransaction",
+      "description": "Immutable commercial credit ledger entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "walletSource": { "type": "string", "enum": ["purchased", "promo", "subscription_quota", "free_trial"] },
+        "txType": { "type": "string", "enum": ["purchase", "promo_grant", "consume", "reserve", "refund", "admin_adjustment", "expire"] },
+        "amount": { "type": "integer" },
+        "balanceAfter": { "type": "integer" },
+        "description": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "walletSource", "txType", "amount", "balanceAfter", "description", "createdAt"]
+    },
+    "PaymentOrder": {
+      "title": "PaymentOrder",
+      "description": "Server-computed Chargily Pay V2 order ledger record (Test vs Live separated).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orderType": { "type": "string", "enum": ["subscription", "credits"] },
+        "amountDzd": { "type": "integer" },
+        "currency": { "type": "string", "enum": ["DZD"] },
+        "mode": { "type": "string", "enum": ["test", "live"] },
+        "livemode": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["PENDING", "PAID", "FAILED", "CANCELLED", "EXPIRED", "REFUNDED"] },
+        "fulfillmentStatus": { "type": "string", "enum": ["pending", "fulfilled", "needs_reconciliation", "none"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "orderType", "amountDzd", "currency", "mode", "livemode", "status", "fulfillmentStatus", "createdAt", "updatedAt"]
+    },
+    "PaymentEvent": {
+      "title": "PaymentEvent",
+      "description": "Idempotent Chargily Pay V2 webhook delivery event record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "eventType": { "type": "string", "maxLength": 80 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "signatureValid": { "type": "boolean" },
+        "livemode": { "type": "boolean" },
+        "processed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "eventId", "eventType", "signatureValid", "livemode", "processed", "createdAt"]
+    },
+    "SubscriptionAuditLog": {
+      "title": "SubscriptionAuditLog",
+      "description": "Immutable governance and billing mutation audit log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "action": { "type": "string", "maxLength": 100 },
+        "entityType": { "type": "string", "maxLength": 64 },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorId", "action", "entityType", "entityId", "createdAt"]
+    },
+    "RestorationProject": {
+      "title": "RestorationProject",
+      "description": "Owner-isolated AI Heritage Restoration Lab workspace project.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "artifactType": { "type": "string", "maxLength": 80 },
+        "site": { "type": "string", "maxLength": 160 },
+        "era": { "type": "string", "maxLength": 160 },
+        "material": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 8000 },
+        "status": { "type": "string", "enum": ["draft", "analyzed", "restored_2d", "modeled_3d", "archived"] },
+        "primaryThumbUrl": { "type": "string", "maxLength": 280000 },
+        "enhancedThumbUrl": { "type": "string", "maxLength": 280000 },
+        "reconstructedThumbUrl": { "type": "string", "maxLength": 280000 },
+        "damagePercent": { "type": "number" },
+        "imageCount": { "type": "integer" },
+        "has3DModel": { "type": "boolean" },
+        "latestAnalysisSummary": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "artifactType", "status", "damagePercent", "imageCount", "has3DModel", "createdAt", "updatedAt"]
+    },
+    "RestorationProjectImage": {
+      "title": "RestorationProjectImage",
+      "description": "Untouched original capture or multi-angle photo attached to a RestorationProject.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sourceKind": { "type": "string", "enum": ["camera", "upload", "sample"] },
+        "angleLabel": { "type": "string", "maxLength": 80 },
+        "mimeType": { "type": "string", "maxLength": 64 },
+        "width": { "type": "integer" },
+        "height": { "type": "integer" },
+        "thumbnailUrl": { "type": "string", "maxLength": 280000 },
+        "orderIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "sourceKind", "angleLabel", "mimeType", "orderIndex", "createdAt"]
+    },
+    "RestorationDamageAnalysis": {
+      "title": "RestorationDamageAnalysis",
+      "description": "Structured AI vision artifact identification and segmented damage masks.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "model": { "type": "string", "maxLength": 80 },
+        "quality": { "type": "object" },
+        "recognition": { "type": "object" },
+        "damageRegions": { "type": "array" },
+        "confirmedObservations": { "type": "array" },
+        "hypothesesAndUncertainties": { "type": "array" },
+        "limitations": { "type": "string", "maxLength": 1500 },
+        "restorationGuidance2D": { "type": "object" },
+        "reconstruction3DEligibility": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "model", "quality", "recognition", "damageRegions", "createdAt"]
+    },
+    "Restoration2DResult": {
+      "title": "Restoration2DResult",
+      "description": "Non-destructive 2D enhancement or virtual restoration visualization metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "layerType": { "type": "string", "enum": ["enhanced", "reference_supported", "ai_hypothetical"] },
+        "profileUsed": { "type": "string", "maxLength": 80 },
+        "previewThumbUrl": { "type": "string", "maxLength": 280000 },
+        "disclaimer": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "layerType", "profileUsed", "disclaimer", "createdAt"]
+    },
+    "RestorationReference": {
+      "title": "RestorationReference",
+      "description": "Grounded historical museum/corpus comparison URL and citation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 220 },
+        "url": { "type": "string", "minLength": 8, "maxLength": 800 },
+        "archiveSource": { "type": "string", "maxLength": 160 },
+        "relevanceNote": { "type": "string", "maxLength": 600 },
+        "verificationStatus": { "type": "string", "enum": ["verified_grounding_url"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "url", "archiveSource", "verificationStatus", "createdAt"]
+    },
+    "RestorationReport": {
+      "title": "RestorationReport",
+      "description": "Scientific PDF export log with provenance and mandatory disclaimer.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reportCode": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "language": { "type": "string", "enum": ["ar", "fr", "en"] },
+        "includes3D": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "reportCode", "language", "includes3D", "createdAt"]
+    },
+    "RestorationHistoryEntry": {
+      "title": "RestorationHistoryEntry",
+      "description": "Immutable researcher audit & correction history entry for a RestorationProject.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "action": { "type": "string", "enum": ["created", "images_added", "analyzed", "metadata_corrected", "damage_edited", "restored_2d", "modeled_3d", "references_fetched", "report_exported"] },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "action", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/profiles/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Private researcher profiles." },
+    "/scans/{scanId}": { "schema": { "$ref": "#/entities/Scan" }, "description": "User-owned epigraphic scans & workspace notes." },
+    "/research_folders/{folderId}": { "schema": { "$ref": "#/entities/ResearchFolder" }, "description": "Researcher project folders." },
+    "/wallets/{userId}": { "schema": { "$ref": "#/entities/Wallet" }, "description": "Legacy welcome & CCP researcher wallets." },
+    "/wallet_transactions/{txId}": { "schema": { "$ref": "#/entities/WalletTransaction" }, "description": "Immutable legacy wallet transaction audit log." },
+    "/ccp_requests/{requestId}": { "schema": { "$ref": "#/entities/CcpRequest" }, "description": "Manual CCP payment verification queue." },
+    "/comparison_sessions/{sessionId}": { "schema": { "$ref": "#/entities/ComparisonSession" }, "description": "Owner-isolated multi-inscription comparative epigraphy sessions." },
+    "/field_records/{recordId}": { "schema": { "$ref": "#/entities/FieldRecord" }, "description": "Field documentation records with private drafts and reviewer-gated public atlas publication." },
+    "/field_records/{recordId}/media/{mediaId}": { "schema": { "$ref": "#/entities/FieldRecordMedia" }, "description": "Multi-photo field capture thumbnails and perceptual hashes." },
+    "/field_records/{recordId}/notes/{noteId}": { "schema": { "$ref": "#/entities/FieldRecordNote" }, "description": "Structured chronological field notes." },
+    "/field_review_history/{historyId}": { "schema": { "$ref": "#/entities/FieldReviewHistory" }, "description": "Immutable review & duplicate resolution audit trail." },
+    "/site_notes/{noteId}": { "schema": { "$ref": "#/entities/SiteResearchNote" }, "description": "Public researcher observations attached to Algerian archaeological site profiles." },
+    "/ai_conversations/{conversationId}": { "schema": { "$ref": "#/entities/AiConversation" }, "description": "Owner-isolated Epigraphi AI chat sessions." },
+    "/ai_conversations/{conversationId}/messages/{messageId}": { "schema": { "$ref": "#/entities/AiMessage" }, "description": "Messages belonging to an AiConversation." },
+    "/ai_settings/{settingId}": { "schema": { "$ref": "#/entities/AiSettings" }, "description": "Global admin-managed AI configuration." },
+    "/ai_usage_logs/{logId}": { "schema": { "$ref": "#/entities/AiUsageLog" }, "description": "Immutable AI usage, idempotency, and error log." },
+    "/community_profiles/{userId}": { "schema": { "$ref": "#/entities/CommunityProfile" }, "description": "Zero-PII public researcher directory profiles." },
+    "/community_posts/{postId}": { "schema": { "$ref": "#/entities/CommunityPost" }, "description": "Scientific community publications and discussions." },
+    "/community_comments/{commentId}": { "schema": { "$ref": "#/entities/CommunityComment" }, "description": "Threaded replies on community posts." },
+    "/community_reactions/{reactionId}": { "schema": { "$ref": "#/entities/CommunityReaction" }, "description": "Methodology reactions on posts." },
+    "/community_saves/{saveId}": { "schema": { "$ref": "#/entities/CommunitySave" }, "description": "Private bookmarks of community posts." },
+    "/community_groups/{groupId}": { "schema": { "$ref": "#/entities/CommunityGroup" }, "description": "Collaborative research groups." },
+    "/community_group_members/{membershipId}": { "schema": { "$ref": "#/entities/CommunityGroupMember" }, "description": "Group memberships and join/invite approvals." },
+    "/peer_review_requests/{reviewId}": { "schema": { "$ref": "#/entities/PeerReviewRequest" }, "description": "Collaborative peer review requests." },
+    "/peer_review_comments/{commentId}": { "schema": { "$ref": "#/entities/PeerReviewComment" }, "description": "Structured peer-review feedback suggestions." },
+    "/user_notifications/{notificationId}": { "schema": { "$ref": "#/entities/UserNotification" }, "description": "User notification inbox." },
+    "/community_reports/{reportId}": { "schema": { "$ref": "#/entities/CommunityReport" }, "description": "Content & safety reports." },
+    "/community_moderation_logs/{logId}": { "schema": { "$ref": "#/entities/CommunityModerationLog" }, "description": "Immutable moderation audit trail." },
+    "/launch_audit_snapshots/{snapshotId}": { "schema": { "$ref": "#/entities/LaunchAuditSnapshot" }, "description": "Immutable admin launch readiness verification snapshots." },
+    "/subscription_plans/{planId}": { "schema": { "$ref": "#/entities/SubscriptionPlan" }, "description": "Admin-editable commercial subscription plan catalog." },
+    "/user_subscriptions/{subscriptionId}": { "schema": { "$ref": "#/entities/UserSubscription" }, "description": "Server-authoritative researcher subscriptions." },
+    "/subscription_periods/{periodId}": { "schema": { "$ref": "#/entities/SubscriptionPeriod" }, "description": "Sequential monthly subscription quota periods." },
+    "/free_trial_usage/{userId}": { "schema": { "$ref": "#/entities/FreeTrialUsage" }, "description": "Account-bound single free translation eligibility lock." },
+    "/credit_packages/{packageId}": { "schema": { "$ref": "#/entities/CreditPackage" }, "description": "Admin-editable Chargily Pay credit add-on packages." },
+    "/credit_wallets/{userId}": { "schema": { "$ref": "#/entities/CreditWallet" }, "description": "Commercial credit wallets separating purchased and promo credits." },
+    "/credit_transactions/{txId}": { "schema": { "$ref": "#/entities/CreditTransaction" }, "description": "Immutable commercial credit ledger." },
+    "/payment_orders/{orderId}": { "schema": { "$ref": "#/entities/PaymentOrder" }, "description": "Server-computed Chargily Pay V2 order ledger." },
+    "/payment_events/{eventId}": { "schema": { "$ref": "#/entities/PaymentEvent" }, "description": "Idempotent Chargily Pay V2 webhook audit records." },
+    "/subscription_audit_logs/{logId}": { "schema": { "$ref": "#/entities/SubscriptionAuditLog" }, "description": "Immutable billing & subscription admin audit log." },
+    "/restoration_projects/{projectId}": { "schema": { "$ref": "#/entities/RestorationProject" }, "description": "Owner-isolated AI Heritage Restoration Lab projects." },
+    "/restoration_projects/{projectId}/images/{imageId}": { "schema": { "$ref": "#/entities/RestorationProjectImage" }, "description": "Untouched original capture and multi-angle frames." },
+    "/restoration_projects/{projectId}/analyses/{analysisId}": { "schema": { "$ref": "#/entities/RestorationDamageAnalysis" }, "description": "AI vision damage segmentation and artifact recognition outputs." },
+    "/restoration_projects/{projectId}/reconstructions/{resultId}": { "schema": { "$ref": "#/entities/Restoration2DResult" }, "description": "Non-destructive 2D enhancement and hypothetical visualization layers." },
+    "/restoration_projects/{projectId}/references/{refId}": { "schema": { "$ref": "#/entities/RestorationReference" }, "description": "Grounded historical reference links." },
+    "/restoration_projects/{projectId}/reports/{reportId}": { "schema": { "$ref": "#/entities/RestorationReport" }, "description": "Exported scientific restoration PDF logs." },
+    "/restoration_projects/{projectId}/history/{entryId}": { "schema": { "$ref": "#/entities/RestorationHistoryEntry" }, "description": "Immutable restoration audit trail." }
+  }
+}

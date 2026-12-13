@@ -26,41 +26,54 @@ const SiteContextOverlay = ({ site, distance, nearestLandmark, landmarkDistance,
     <div className="absolute top-16 left-3 right-3 z-30" dir={lang === "ar" ? "rtl" : "ltr"}>
       {/* Site banner */}
       <motion.div
-        initial={{ opacity: 0, y: -20 }}
+        initial={{ opacity: 0, y: -16 }}
         animate={{ opacity: 1, y: 0 }}
-        className="glass-card-cyan rounded-xl overflow-hidden shadow-lg"
+        transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+        className="epigraphi-glass-gold rounded-2xl overflow-hidden"
       >
         {/* Header */}
         <div className="flex items-center gap-3 p-3">
-          <div className="w-10 h-10 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center shrink-0">
-            <MapPin className="w-5 h-5 text-primary-foreground" />
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#D5A644]/25 to-[#A87532]/15 border border-[#D5A644]/35 flex items-center justify-center shrink-0">
+            <MapPin className="w-5 h-5 text-[#FFD36B]" />
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2">
-              <span className="text-[9px] font-bold uppercase tracking-wider text-primary bg-primary/10 px-2 py-0.5 rounded-full">
+              <span className="text-[9px] font-bold uppercase tracking-wider text-[#FFD36B] bg-[#302014]/80 border border-[#D5A644]/30 px-2 py-0.5 rounded-md">
                 {t("scanner", "fieldGuide")}
               </span>
-              <span className="text-[10px] text-muted-foreground">
+              <span className="text-[10px] font-mono text-[#B5A58E] tabular-nums">
                 {distance < 1000 ? `${distance}m` : `${(distance / 1000).toFixed(1)}km`}
               </span>
             </div>
-            <h3 className="text-sm font-bold text-foreground truncate font-display">{siteName}</h3>
-            <p className="text-[10px] text-muted-foreground truncate">{siteDesc}</p>
+            <h3 className="text-sm font-bold text-[#FFF8E9] truncate font-display">{siteName}</h3>
+            <p className="text-[10px] text-[#B5A58E] truncate">{siteDesc}</p>
           </div>
           <div className="flex items-center gap-1">
-            <button onClick={() => setExpanded(!expanded)} className="p-1.5 rounded-lg hover:bg-secondary/50 transition-colors">
-              {expanded ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
+            <button
+              type="button"
+              onClick={() => setExpanded(!expanded)}
+              className="p-1.5 rounded-lg hover:bg-[#302014]/70 text-[#F3DDAA] transition-colors"
+            >
+              {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
             </button>
-            <button onClick={onDismiss} className="p-1.5 rounded-lg hover:bg-secondary/50 transition-colors">
-              <X className="w-4 h-4 text-muted-foreground" />
+            <button
+              type="button"
+              onClick={onDismiss}
+              className="p-1.5 rounded-lg hover:bg-[#302014]/70 text-[#B5A58E] hover:text-[#FFF8E9] transition-colors"
+            >
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
         {/* Type badge */}
-        <div className="px-3 pb-2 flex gap-2">
-          <span className="text-[9px] bg-secondary text-muted-foreground px-2 py-0.5 rounded-full font-bold">{site.type}</span>
-          <span className="text-[9px] bg-secondary text-muted-foreground px-2 py-0.5 rounded-full font-bold">{site.count}+ {t("common", "inscription")}</span>
+        <div className="px-3 pb-2.5 flex flex-wrap gap-2">
+          <span className="text-[9px] bg-[#0B0908]/75 border border-[#D5A644]/20 text-[#F3DDAA] px-2 py-0.5 rounded-md font-semibold">
+            {site.type}
+          </span>
+          <span className="text-[9px] bg-[#0B0908]/75 border border-[#D5A644]/20 text-[#B5A58E] px-2 py-0.5 rounded-md font-semibold">
+            {site.count}+ {t("common", "inscription")}
+          </span>
         </div>
 
         {/* Expanded: Landmarks list */}
@@ -70,20 +83,20 @@ const SiteContextOverlay = ({ site, distance, nearestLandmark, landmarkDistance,
               initial={{ height: 0, opacity: 0 }}
               animate={{ height: "auto", opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
-              className="border-t border-border/30 overflow-hidden"
+              className="border-t border-[#D5A644]/20 overflow-hidden"
             >
               <div className="p-3 space-y-2 max-h-60 overflow-y-auto">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-primary flex items-center gap-1">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#FFD36B] flex items-center gap-1">
                   <Compass className="w-3 h-3" />
                   {t("scanner", "landmarks")} ({site.landmarks.length})
                 </p>
                 {site.landmarks.map((lm) => (
-                  <div key={lm.id} className="bg-secondary/40 rounded-lg p-2.5 flex gap-2.5">
+                  <div key={lm.id} className="bg-[#0B0908]/70 border border-[#D5A644]/15 rounded-xl p-2.5 flex gap-2.5">
                     <span className="text-lg shrink-0">{lm.icon}</span>
                     <div className="flex-1 min-w-0">
-                      <p className="text-xs font-bold text-foreground">{getLmName(lm)}</p>
-                      {lm.era && <p className="text-[9px] text-primary font-bold">{lm.era}</p>}
-                      <p className="text-[10px] text-muted-foreground leading-relaxed line-clamp-2">{getLmDesc(lm)}</p>
+                      <p className="text-xs font-bold text-[#FFF8E9]">{getLmName(lm)}</p>
+                      {lm.era && <p className="text-[9px] text-[#FFD36B] font-bold">{lm.era}</p>}
+                      <p className="text-[10px] text-[#B5A58E] leading-relaxed line-clamp-2">{getLmDesc(lm)}</p>
                     </div>
                   </div>
                 ))}
@@ -100,22 +113,26 @@ const SiteContextOverlay = ({ site, distance, nearestLandmark, landmarkDistance,
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
-            className="mt-2 glass-card-cyan rounded-xl p-3 flex items-center gap-3 shadow-md"
+            className="mt-2 epigraphi-glass rounded-xl p-3 flex items-center gap-3"
           >
             <span className="text-xl">{nearestLandmark.icon}</span>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-1.5">
-                <Navigation className="w-3 h-3 text-primary" />
-                <span className="text-[10px] text-primary font-bold uppercase">
+                <Navigation className="w-3 h-3 text-[#FFD36B]" />
+                <span className="text-[10px] text-[#FFD36B] font-bold uppercase">
                   {t("scanner", "nearestLandmark")}
                 </span>
               </div>
-              <p className="text-xs font-bold text-foreground truncate">{getLmName(nearestLandmark)}</p>
-              {nearestLandmark.era && <p className="text-[9px] text-muted-foreground">{nearestLandmark.era}</p>}
+              <p className="text-xs font-bold text-[#FFF8E9] truncate">{getLmName(nearestLandmark)}</p>
+              {nearestLandmark.era && <p className="text-[9px] text-[#B5A58E]">{nearestLandmark.era}</p>}
             </div>
-            <div className="text-right shrink-0">
-              <p className="text-sm font-bold text-primary">
-                {landmarkDistance != null && landmarkDistance < 1000 ? `${landmarkDistance}m` : landmarkDistance != null ? `${(landmarkDistance / 1000).toFixed(1)}km` : "—"}
+            <div className="text-end shrink-0">
+              <p className="text-sm font-mono font-bold text-[#FFD36B] tabular-nums">
+                {landmarkDistance != null && landmarkDistance < 1000
+                  ? `${landmarkDistance}m`
+                  : landmarkDistance != null
+                    ? `${(landmarkDistance / 1000).toFixed(1)}km`
+                    : "—"}
               </p>
             </div>
           </motion.div>

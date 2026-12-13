@@ -1,12 +1,13 @@
 import { useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { motion, AnimatePresence, useMotionValue, useTransform } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import { ArrowRight } from "lucide-react";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { LUXURY_EASE } from "@/components/layout/PageTransition";
 
 const slides = [
   {
-    image: "/images/onboarding-1.png",
+    image: "/images/onboarding-studio.webp",
     titleKey: "onboardingScan",
     titleAccentKey: "onboardingScanAccent",
     subtitleKey: "onboardingScanSub",
@@ -14,7 +15,7 @@ const slides = [
     ctaKey: "beginExtraction",
   },
   {
-    image: "/images/onboarding-2.png",
+    image: "/images/onboarding-atlas.webp",
     titleKey: "onboardingMap",
     titleAccentKey: "onboardingMapAccent",
     subtitleKey: "onboardingMapSub",
@@ -22,7 +23,7 @@ const slides = [
     ctaKey: "next",
   },
   {
-    image: "/images/onboarding-3.png",
+    image: "/images/onboarding-archive.webp",
     titleKey: "onboardingResearch",
     titleAccentKey: "onboardingResearchAccent",
     subtitleKey: "onboardingResearchSub",
@@ -33,58 +34,58 @@ const slides = [
 
 const imageVariants = {
   enter: (dir: number) => ({
-    x: dir > 0 ? 300 : -300,
-    scale: 0.85,
+    x: dir > 0 ? 180 : -180,
+    scale: 0.94,
     opacity: 0,
   }),
   center: {
     x: 0,
     scale: 1,
     opacity: 1,
-    transition: { duration: 0.6, ease: [0.16, 1, 0.3, 1] as [number, number, number, number] },
+    transition: { duration: 0.48, ease: LUXURY_EASE },
   },
   exit: (dir: number) => ({
-    x: dir > 0 ? -200 : 200,
-    scale: 0.9,
+    x: dir > 0 ? -140 : 140,
+    scale: 0.96,
     opacity: 0,
-    transition: { duration: 0.4, ease: "easeIn" as const },
+    transition: { duration: 0.28, ease: "easeIn" as const },
   }),
 };
 
 const textVariants = {
   enter: (dir: number) => ({
-    y: 40,
+    y: 22,
     opacity: 0,
-    x: dir > 0 ? 60 : -60,
+    x: dir > 0 ? 40 : -40,
   }),
   center: {
     y: 0,
     opacity: 1,
     x: 0,
-    transition: { duration: 0.5, delay: 0.15, ease: [0.16, 1, 0.3, 1] as [number, number, number, number] },
+    transition: { duration: 0.42, delay: 0.1, ease: LUXURY_EASE },
   },
   exit: (dir: number) => ({
-    y: -20,
+    y: -12,
     opacity: 0,
-    x: dir > 0 ? -40 : 40,
-    transition: { duration: 0.3 },
+    x: dir > 0 ? -24 : 24,
+    transition: { duration: 0.22 },
   }),
 };
 
 const Onboarding = () => {
   const navigate = useNavigate();
-  const { t } = useLanguage();
+  const { t, dir } = useLanguage();
   const [current, setCurrent] = useState(0);
   const [[page, direction], setPage] = useState([0, 0]);
 
   const paginate = useCallback(
     (newDir: number) => {
-      const next = current + newDir;
-      if (next < 0 || next >= slides.length) return;
+      const nextIndex = current + newDir;
+      if (nextIndex < 0 || nextIndex >= slides.length) return;
       setPage([page + newDir, newDir]);
-      setCurrent(next);
+      setCurrent(nextIndex);
     },
-    [current, page]
+    [current, page],
   );
 
   const finish = () => {
@@ -105,28 +106,36 @@ const Onboarding = () => {
   const slide = slides[current];
 
   return (
-    <div className="relative flex min-h-screen flex-col bg-background overflow-hidden">
-      {/* Parallax ambient glow that shifts with slides */}
+    <div dir={dir} className="relative flex min-h-screen flex-col bg-[#0B0908] overflow-hidden">
       <motion.div
-        animate={{ x: current * -80, scale: 1 + current * 0.1 }}
-        transition={{ duration: 0.8, ease: "easeOut" }}
-        className="absolute top-0 left-1/2 -translate-x-1/2 w-[500px] h-[300px] rounded-full bg-primary/[0.06] blur-[100px] pointer-events-none"
+        animate={{ x: current * -60, scale: 1 + current * 0.06 }}
+        transition={{ duration: 0.65, ease: "easeOut" }}
+        className="absolute top-0 left-1/2 -translate-x-1/2 w-[560px] h-[320px] rounded-full bg-[#D5A644]/[0.1] blur-[120px] pointer-events-none"
+        aria-hidden="true"
       />
 
-      {/* Skip */}
-      <div className="relative z-20 flex items-center justify-end px-6 pt-10">
+      <div className="relative z-20 flex items-center justify-between px-6 pt-6 sm:pt-8 max-w-3xl 2xl:max-w-4xl w-full mx-auto">
+        <div className="flex items-center gap-2">
+          <img
+            src="/images/logo-256.webp"
+            alt="Epigraphi DZ"
+            className="w-7 h-7 rounded-lg border border-[#D5A644]/40 bg-[#1B120D]"
+          />
+          <span className="font-mono text-[10px] font-semibold tracking-[0.2em] text-[#F3DDAA]/80 uppercase">
+            EPIGRAPHI DZ
+          </span>
+        </div>
         <button
+          type="button"
           onClick={finish}
-          className="font-mono text-xs font-bold text-muted-foreground tracking-[0.2em] hover:text-primary transition-colors"
+          className="min-h-[40px] px-3 font-mono text-xs font-bold text-[#B5A58E] tracking-[0.2em] hover:text-[#FFD36B] transition-colors"
         >
           SKIP
         </button>
       </div>
 
-      {/* Slide content */}
-      <div className="flex-1 flex flex-col px-6 pt-4">
-        {/* Image card with parallax */}
-        <div className="relative rounded-2xl overflow-hidden mb-8" style={{ boxShadow: "0 8px 50px hsl(43 88% 63% / 0.08)" }}>
+      <div className="flex-1 flex flex-col justify-center px-6 py-4 max-w-3xl 2xl:max-w-4xl w-full mx-auto">
+        <div className="relative rounded-2xl overflow-hidden mb-6 border border-[#D5A644]/35 bg-[#140E0B] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.86),inset_0_1px_0_rgba(243,221,170,0.16)]">
           <AnimatePresence initial={false} custom={direction} mode="wait">
             <motion.div
               key={`img-${current}`}
@@ -135,36 +144,45 @@ const Onboarding = () => {
               initial="enter"
               animate="center"
               exit="exit"
-              className="relative"
+              className="relative aspect-[4/3] sm:aspect-[16/10] w-full overflow-hidden"
             >
-              <motion.img
+              <img
                 src={slide.image}
-                alt=""
-                className="w-full aspect-[3/4] object-cover object-top"
-                // Parallax: image moves slower than container
-                animate={{ scale: 1.08 }}
-                transition={{ duration: 8, repeat: Infinity, repeatType: "reverse", ease: "easeInOut" }}
+                alt={t("onboarding", slide.titleKey)}
+                loading="eager"
+                decoding="async"
+                className="w-full h-full object-cover object-center"
               />
             </motion.div>
           </AnimatePresence>
-          {/* Gold border glow */}
-          <div className="absolute inset-0 rounded-2xl pointer-events-none" style={{ boxShadow: "inset 0 0 0 1px hsl(43 88% 63% / 0.15)" }} />
-          {/* Bottom gradient */}
-          <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-background to-transparent pointer-events-none" />
+          <div className="absolute inset-4 viewfinder-overlay opacity-55 pointer-events-none" />
+          <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#0B0908]/95 via-[#0B0908]/45 to-transparent pointer-events-none" />
         </div>
 
         {/* Dots */}
-        <div className="flex items-center gap-2 mb-6">
+        <div className="flex items-center gap-2 mb-5">
           {slides.map((_, i) => (
-            <motion.div
+            <button
               key={i}
-              animate={{
-                width: i === current ? 32 : 8,
-                backgroundColor: i === current ? "hsl(43 88% 63%)" : "hsl(43 88% 63% / 0.2)",
+              type="button"
+              aria-label={`Slide ${i + 1}`}
+              onClick={() => {
+                if (i !== current) {
+                  setPage([page + (i - current), i > current ? 1 : -1]);
+                  setCurrent(i);
+                }
               }}
-              transition={{ duration: 0.4, ease: "easeOut" }}
-              className="h-1 rounded-full"
-            />
+              className="py-2 focus:outline-none"
+            >
+              <motion.span
+                animate={{
+                  width: i === current ? 34 : 10,
+                  backgroundColor: i === current ? "#FFD36B" : "rgba(213, 166, 68, 0.28)",
+                }}
+                transition={{ duration: 0.3, ease: "easeOut" }}
+                className="block h-1.5 rounded-full"
+              />
+            </button>
           ))}
         </div>
 
@@ -178,14 +196,14 @@ const Onboarding = () => {
             animate="center"
             exit="exit"
           >
-            <h2 className="font-display text-3xl md:text-4xl font-bold text-foreground leading-tight mb-2">
+            <h2 className="font-display text-2xl sm:text-3xl md:text-4xl font-bold text-[#FFF8E9] leading-tight mb-2">
               {t("onboarding", slide.titleKey)}{" "}
-              <span className="text-primary italic">{t("onboarding", slide.titleAccentKey)}</span>
+              <span className="gold-text italic">{t("onboarding", slide.titleAccentKey)}</span>
             </h2>
-            <p className="font-mono text-xs text-muted-foreground tracking-[0.15em] uppercase mb-4">
+            <p className="font-mono text-xs text-[#D5A644] tracking-[0.15em] uppercase mb-3">
               {t("onboarding", slide.subtitleKey)}
             </p>
-            <p className="text-muted-foreground text-sm leading-relaxed">
+            <p className="text-[#B5A58E] text-sm sm:text-base leading-relaxed max-w-2xl">
               {t("onboarding", slide.descKey)}
             </p>
           </motion.div>
@@ -193,29 +211,38 @@ const Onboarding = () => {
       </div>
 
       {/* Bottom controls */}
-      <div className="relative z-20 px-6 pb-10 pt-4 space-y-4">
+      <div className="relative z-20 px-6 pb-8 pt-2 space-y-4 max-w-3xl 2xl:max-w-4xl w-full mx-auto">
         <div className="flex items-center gap-4">
           <motion.button
+            type="button"
             onClick={next}
-            whileTap={{ scale: 0.97 }}
-            className="btn-neon flex-1 h-14 flex items-center justify-center gap-3 text-sm font-display"
+            whileTap={{ scale: 0.985 }}
+            className="btn-neon flex-1 h-14 flex items-center justify-center gap-3 text-sm sm:text-base font-display"
           >
-            {t("onboarding", slide.ctaKey)}
-            <ArrowRight className="w-5 h-5" />
+            <span>{t("onboarding", slide.ctaKey)}</span>
+            <ArrowRight className="w-5 h-5 rtl:rotate-180" />
           </motion.button>
         </div>
 
         <div className="flex items-center justify-between">
           {current > 0 ? (
-            <button onClick={prev} className="font-mono text-xs text-muted-foreground tracking-[0.15em] hover:text-foreground transition-colors">
+            <button
+              type="button"
+              onClick={prev}
+              className="min-h-[40px] px-2 font-mono text-xs text-muted-foreground tracking-[0.15em] hover:text-foreground transition-colors"
+            >
               BACK
             </button>
           ) : (
-            <button onClick={finish} className="font-mono text-xs text-muted-foreground tracking-[0.15em] hover:text-foreground transition-colors">
+            <button
+              type="button"
+              onClick={finish}
+              className="min-h-[40px] px-2 font-mono text-xs text-muted-foreground tracking-[0.15em] hover:text-foreground transition-colors"
+            >
               SKIP TO ARCHIVE
             </button>
           )}
-          <span className="font-mono text-[10px] text-muted-foreground/40 tracking-wider">
+          <span className="font-mono text-[10px] text-muted-foreground/55 tracking-wider tabular-nums">
             PHASE {String(current + 1).padStart(2, "0")}/{String(slides.length).padStart(2, "0")}
           </span>
         </div>

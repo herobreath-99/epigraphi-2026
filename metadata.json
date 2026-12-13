@@ -1,5 +1,6 @@
 {
   "name": "Epigraphi Dz",
   "description": "تطبيق Epigraphi للتعرف على النقوش الأثرية وترجمتها باستخدام الذكاء الاصطناعي — Epigraphic inscription atlas and scanner.",
-  "requestFramePermissions": ["camera", "geolocation"]
+  "requestFramePermissions": ["camera", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
