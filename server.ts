@@ -1512,7 +1512,7 @@ ${edcsLiveResults.length > 0 ? JSON.stringify(edcsLiveResults).slice(0, 4000) : 
     } else {
       const distDir = path.resolve(__dirname, "dist");
       app.use(express.static(distDir));
-      app.get("*", (_req: Request, res: Response) => {
+       app.get("/{*splat}", (_req: Request, res: Response) => {
         res.sendFile(path.join(distDir, "index.html"));
       });
     }
