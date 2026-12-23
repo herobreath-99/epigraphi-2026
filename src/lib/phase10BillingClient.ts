@@ -1,4 +1,5 @@
 import { auth } from "@/lib/firebase";
+import { getSupabaseAccessToken } from "@/lib/supabaseAuth";
 import { EpigraphiApiError } from "@/lib/epigraphiApi";
 import type { Language } from "@/i18n/translations";
 
@@ -263,6 +264,11 @@ async function authHeaders(includeJson = false): Promise<Record<string, string>>
     headers["Content-Type"] = "application/json";
   }
   try {
+    const supabaseToken = await getSupabaseAccessToken();
+    if (supabaseToken) {
+      headers["Authorization"] = `Bearer ${supabaseToken}`;
+      return headers;
+    }
     const token = await auth?.currentUser?.getIdToken();
     if (token) {
       headers["Authorization"] = `Bearer ${token}`;

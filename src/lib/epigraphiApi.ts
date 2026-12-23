@@ -15,18 +15,24 @@ import {
 } from "./detectionValidation";
 import { sites } from "@/data/sites";
 import { auth } from "./firebase";
+import { getSupabaseAccessToken } from "./supabaseAuth";
 
 export const OCR_ENGINE_VERSION = "epigraphi-gemini-4-hydrogen-v4";
 
 async function buildApiHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   try {
+    const supabaseToken = await getSupabaseAccessToken();
+    if (supabaseToken) {
+      headers["Authorization"] = `Bearer ${supabaseToken}`;
+      return headers;
+    }
     const idToken = await auth?.currentUser?.getIdToken();
     if (idToken) {
       headers["Authorization"] = `Bearer ${idToken}`;
     }
   } catch {
-    // Allow isolated tests without Firebase session
+    // Allow isolated tests without active auth session
   }
   return headers;
 }

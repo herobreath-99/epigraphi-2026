@@ -3,7 +3,8 @@ import { sendPasswordResetEmail } from "firebase/auth";
 import { useNavigate } from "react-router-dom";
 import { LogIn, Eye, EyeOff, AtSign, Lock, AlertCircle } from "lucide-react";
 import { auth } from "@/lib/firebase";
-import { useAuth, formatFirebaseAuthError } from "@/hooks/useAuth";
+import { ACTIVE_AUTH_PROVIDER, useAuth, formatFirebaseAuthError } from "@/hooks/useAuth";
+import { resetPasswordWithSupabase } from "@/lib/supabaseAuth";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { toast } from "sonner";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
@@ -32,6 +33,16 @@ const Login = () => {
       const msg = t("login", "enterEmailFirst");
       setAuthError(msg);
       toast.error(msg);
+      return;
+    }
+    if (ACTIVE_AUTH_PROVIDER === "supabase") {
+      const { error } = await resetPasswordWithSupabase(cleanEmail);
+      if (error) {
+        setAuthError(error.message);
+        toast.error(error.message);
+      } else {
+        toast.success(t("login", "resetSent"));
+      }
       return;
     }
     try {

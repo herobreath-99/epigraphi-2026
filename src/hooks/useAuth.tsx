@@ -11,9 +11,29 @@ import {
 } from "firebase/auth";
 import { auth, googleProvider } from "@/lib/firebase";
 import { ensureUserProfile } from "@/lib/firestoreStore";
+import { isSupabaseConfigured, supabase } from "@/integrations/supabase/client";
+import {
+  resendSupabaseVerificationEmail,
+  signInWithGoogleSupabase,
+  signInWithSupabase,
+  signOutSupabase,
+  signUpWithSupabase,
+  toAppUserFromSupabase,
+} from "@/lib/supabaseAuth";
 import { AuthContext, type AppUser } from "./authContext";
 
 export type { AppUser, AuthContextType } from "./authContext";
+
+const REQUESTED_AUTH_PROVIDER = (import.meta.env.VITE_AUTH_PROVIDER as string | undefined)?.trim().toLowerCase();
+
+export const ACTIVE_AUTH_PROVIDER: "supabase" | "firebase" =
+  REQUESTED_AUTH_PROVIDER === "supabase"
+    ? "supabase"
+    : REQUESTED_AUTH_PROVIDER === "firebase"
+    ? "firebase"
+    : isSupabaseConfigured
+    ? "supabase"
+    : "firebase";
 
 function toAppUser(fbUser: FirebaseUser | null): AppUser | null {
   if (!fbUser) return null;
@@ -88,6 +108,42 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (ACTIVE_AUTH_PROVIDER === "supabase") {
+      if (!supabase) {
+        setUser(null);
+        setFirebaseUser(null);
+        setLoading(false);
+        return;
+      }
+
+      let active = true;
+      supabase.auth
+        .getSession()
+        .then(({ data }) => {
+          if (!active) return;
+          setFirebaseUser(null);
+          setUser(toAppUserFromSupabase(data.session?.user ?? null));
+          setLoading(false);
+        })
+        .catch(() => {
+          if (!active) return;
+          setUser(null);
+          setLoading(false);
+        });
+
+      const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+        if (!active) return;
+        setFirebaseUser(null);
+        setUser(toAppUserFromSupabase(session?.user ?? null));
+        setLoading(false);
+      });
+
+      return () => {
+        active = false;
+        sub.subscription.unsubscribe();
+      };
+    }
+
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       setFirebaseUser(fbUser);
       setUser(toAppUser(fbUser));
@@ -112,6 +168,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   const signUp = async (email: string, password: string, fullName?: string) => {
+    if (ACTIVE_AUTH_PROVIDER === "supabase") {
+      const res = await signUpWithSupabase(email, password, fullName);
+      if (res.user) {
+        setUser(res.user);
+      }
+      return { error: res.error, needsVerification: res.needsVerification };
+    }
+
     try {
       const cleanEmail = email.trim();
       const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
@@ -138,6 +202,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const signIn = async (email: string, password: string) => {
+    if (ACTIVE_AUTH_PROVIDER === "supabase") {
+      const res = await signInWithSupabase(email, password);
+      if (res.user) {
+        setUser(res.user);
+      }
+      return { error: res.error };
+    }
+
     try {
       const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
       setFirebaseUser(cred.user);
@@ -152,6 +224,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const signInWithGoogle = async () => {
+    if (ACTIVE_AUTH_PROVIDER === "supabase") {
+      return signInWithGoogleSupabase();
+    }
+
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       setFirebaseUser(cred.user);
@@ -164,6 +240,15 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const refreshUser = async (): Promise<boolean> => {
+    if (ACTIVE_AUTH_PROVIDER === "supabase") {
+      if (!supabase) return false;
+      const { data } = await supabase.auth.refreshSession();
+      const sbUser = data.session?.user ?? (await supabase.auth.getUser()).data.user;
+      const appUser = toAppUserFromSupabase(sbUser ?? null);
+      setUser(appUser);
+      return Boolean(appUser?.emailVerified);
+    }
+
     const current = auth.currentUser;
     if (!current) return false;
     await current.reload();
@@ -179,6 +264,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const resendVerificationEmail = async () => {
+    if (ACTIVE_AUTH_PROVIDER === "supabase") {
+      if (!user?.email) {
+        return { error: new Error("لا توجد جلسة مستخدم نشطة.") };
+      }
+      return resendSupabaseVerificationEmail(user.email);
+    }
+
     const current = auth.currentUser;
     if (!current) {
       return { error: new Error("لا توجد جلسة مستخدم نشطة.") };
@@ -192,6 +284,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const signOut = async () => {
+    if (ACTIVE_AUTH_PROVIDER === "supabase") {
+      await signOutSupabase();
+      setUser(null);
+      setFirebaseUser(null);
+      return;
+    }
     await firebaseSignOut(auth);
   };
 
@@ -200,6 +298,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       value={{
         user,
         firebaseUser,
+        authProvider: ACTIVE_AUTH_PROVIDER,
         loading,
         signUp,
         signIn,

@@ -6,7 +6,7 @@ import { useLanguage } from "@/i18n/LanguageContext";
 import { toast } from "sonner";
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
-  const { user, firebaseUser, loading, refreshUser, resendVerificationEmail, signOut } = useAuth();
+  const { user, firebaseUser, authProvider, loading, refreshUser, resendVerificationEmail, signOut } = useAuth();
   const { lang, dir } = useLanguage();
   const [checking, setChecking] = useState(false);
   const [resending, setResending] = useState(false);
@@ -22,9 +22,11 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   if (!user) return <Navigate to="/login" replace />;
 
   const isPasswordOnlyAccount =
-    !user.emailVerified &&
-    Boolean(firebaseUser?.providerData?.some((p) => p.providerId === "password")) &&
-    !firebaseUser?.providerData?.some((p) => p.providerId === "google.com");
+    authProvider === "supabase"
+      ? !user.emailVerified
+      : !user.emailVerified &&
+        Boolean(firebaseUser?.providerData?.some((p) => p.providerId === "password")) &&
+        !firebaseUser?.providerData?.some((p) => p.providerId === "google.com");
 
   if (isPasswordOnlyAccount) {
     const handleCheck = async () => {

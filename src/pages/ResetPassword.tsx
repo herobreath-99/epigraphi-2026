@@ -6,7 +6,9 @@ import {
 } from "firebase/auth";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { auth } from "@/lib/firebase";
-import { formatFirebaseAuthError } from "@/hooks/useAuth";
+import { ACTIVE_AUTH_PROVIDER, formatFirebaseAuthError } from "@/hooks/useAuth";
+import { supabase } from "@/integrations/supabase/client";
+import { updatePasswordWithSupabase } from "@/lib/supabaseAuth";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { toast } from "sonner";
 
@@ -18,9 +20,34 @@ const ResetPassword = () => {
 
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [codeValid, setCodeValid] = useState<boolean | null>(oobCode ? null : Boolean(auth.currentUser));
+  const [codeValid, setCodeValid] = useState<boolean | null>(
+    ACTIVE_AUTH_PROVIDER === "supabase" ? null : oobCode ? null : Boolean(auth.currentUser),
+  );
 
   useEffect(() => {
+    if (ACTIVE_AUTH_PROVIDER === "supabase") {
+      if (!supabase) {
+        setCodeValid(false);
+        return;
+      }
+      let cancelled = false;
+      supabase.auth.getSession().then(({ data }) => {
+        if (!cancelled) {
+          setCodeValid(Boolean(data.session?.user));
+        }
+      });
+      const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+        if (cancelled) return;
+        if (event === "PASSWORD_RECOVERY" || session?.user) {
+          setCodeValid(true);
+        }
+      });
+      return () => {
+        cancelled = true;
+        sub.subscription.unsubscribe();
+      };
+    }
+
     if (!oobCode) {
       setCodeValid(Boolean(auth.currentUser));
       return;
@@ -42,6 +69,17 @@ const ResetPassword = () => {
     e.preventDefault();
     setLoading(true);
     try {
+      if (ACTIVE_AUTH_PROVIDER === "supabase") {
+        const { error } = await updatePasswordWithSupabase(password);
+        if (error) {
+          toast.error(error.message);
+        } else {
+          toast.success(t("login", "passwordUpdated"));
+          navigate("/dashboard", { replace: true });
+        }
+        return;
+      }
+
       if (oobCode) {
         await confirmPasswordReset(auth, oobCode, password);
         toast.success(t("login", "passwordUpdated"));

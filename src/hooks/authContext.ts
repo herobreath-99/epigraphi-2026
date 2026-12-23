@@ -17,6 +17,7 @@ export interface AppUser {
 export interface AuthContextType {
   user: AppUser | null;
   firebaseUser: FirebaseUser | null;
+  authProvider?: "supabase" | "firebase";
   loading: boolean;
   signUp: (email: string, password: string, fullName?: string) => Promise<{ error: Error | null; needsVerification?: boolean }>;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;

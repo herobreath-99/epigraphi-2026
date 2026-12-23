@@ -593,6 +593,125 @@ export async function verifyFirebaseJwtWithGoogleCerts(
   };
 }
 
+function normalizeSupabaseOrigin(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim().replace(/\/+$/, "");
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    const isLocal = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+    if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLocal)) {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+export async function verifySupabaseAccessToken(
+  accessToken: string,
+  config?: {
+    supabaseUrl?: string;
+    supabaseApiKey?: string;
+    serviceRoleKey?: string;
+    fetchFn?: typeof fetch;
+  },
+): Promise<AuthenticatedCaller> {
+  const rawUrl = config?.supabaseUrl ?? process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? "";
+  const origin = normalizeSupabaseOrigin(rawUrl);
+  if (!origin) {
+    throw new BillingError("Supabase Auth URL is not configured on the server.", 500, "AUTH_MISCONFIGURED");
+  }
+
+  const serviceRoleKey = (config?.serviceRoleKey ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? "").trim();
+  const apiKey = (
+    config?.supabaseApiKey ||
+    serviceRoleKey ||
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    ""
+  ).trim();
+  if (!apiKey) {
+    throw new BillingError("Supabase API key is not configured on the server.", 500, "AUTH_MISCONFIGURED");
+  }
+
+  const fetcher = config?.fetchFn ?? fetch;
+  const fetchWithTimeout = async (url: string, init: RequestInit, timeoutMs: number): Promise<Response> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetcher(url, { ...init, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const userRes = await fetchWithTimeout(
+    `${origin}/auth/v1/user`,
+    {
+      method: "GET",
+      headers: {
+        apikey: apiKey,
+        Authorization: `Bearer ${accessToken}`,
+      },
+    },
+    6000,
+  );
+
+  if (!userRes.ok) {
+    throw new BillingError("Invalid or expired Supabase authentication token.", 401, "INVALID_AUTH_TOKEN");
+  }
+
+  const sbUser = (await userRes.json()) as {
+    id?: string;
+    email?: string;
+    email_confirmed_at?: string | null;
+    confirmed_at?: string | null;
+    user_metadata?: { full_name?: string; name?: string };
+  };
+
+  if (typeof sbUser?.id !== "string" || !sbUser.id.trim()) {
+    throw new BillingError("Authentication token subject missing.", 401, "INVALID_AUTH_SUBJECT");
+  }
+
+  const uid = sbUser.id.trim();
+  const email = typeof sbUser.email === "string" ? sbUser.email.trim().toLowerCase() : null;
+  const emailVerified = Boolean(sbUser.email_confirmed_at || sbUser.confirmed_at);
+  const name =
+    (typeof sbUser.user_metadata?.full_name === "string" && sbUser.user_metadata.full_name.trim()) ||
+    (typeof sbUser.user_metadata?.name === "string" && sbUser.user_metadata.name.trim()) ||
+    null;
+
+  let isAdmin = false;
+  if (serviceRoleKey) {
+    try {
+      const roleUrl = `${origin}/rest/v1/user_roles?user_id=eq.${encodeURIComponent(uid)}&role=eq.admin&select=role&limit=1`;
+      const roleRes = await fetchWithTimeout(
+        roleUrl,
+        {
+          method: "GET",
+          headers: {
+            apikey: serviceRoleKey,
+            Authorization: `Bearer ${serviceRoleKey}`,
+          },
+        },
+        4000,
+      );
+      if (roleRes.ok) {
+        const rows = (await roleRes.json()) as Array<{ role?: string }>;
+        isAdmin = Array.isArray(rows) && rows.some((r) => r.role === "admin");
+      }
+    } catch {
+      isAdmin = false;
+    }
+  }
+
+  if (!isAdmin && email && emailVerified && ADMIN_EMAILS.includes(email)) {
+    isAdmin = true;
+  }
+
+  return { uid, email, emailVerified, name, isAdmin };
+}
+
 export interface Phase10BillingEngine {
   db: DatabaseSync;
   nowIso: () => string;
@@ -1391,6 +1510,11 @@ export function createPhase10BillingEngine(options: Phase10EngineOptions = {}): 
     const token = match[1].trim();
     if (options.verifyIdTokenFn) {
       return options.verifyIdTokenFn(token);
+    }
+    const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "").trim();
+    const requestedProvider = (process.env.VITE_AUTH_PROVIDER || "").trim().toLowerCase();
+    if (requestedProvider === "supabase" || (supabaseUrl && requestedProvider !== "firebase")) {
+      return verifySupabaseAccessToken(token);
     }
     return verifyFirebaseJwtWithGoogleCerts(token, projectId);
   }
